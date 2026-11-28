@@ -47,6 +47,8 @@ let lastDiscordChatTag = null;
 const IMPORT_PROCESS_KEY = 'foxenLotImportProcess';
 const RETRY_LIMIT = 5;
 const RETRY_DELAY = 5000; // 5 секунд
+let _importCycleRunning = false;
+let _importTimeoutId = null;
 
 // Универсальные обёртки над chrome.storage.local
 // В Firefox и Chrome MV2 методы storage.local.get/set/remove могут не возвращать Promise без callback.
@@ -147,6 +149,11 @@ function fxnGetAllCookies(details) {
 function fxnSetCookie(details) {
     return new Promise((resolve) => {
         try {
+            // Защита от вылета: golden_key ВСЕГДА должен иметь expirationDate,
+            // иначе кука становится сессионной и удаляется при перезапуске браузера.
+            if (details && details.name === 'golden_key' && !details.expirationDate) {
+                details.expirationDate = Math.floor(Date.now() / 1000) + (365 * 24 * 60 * 60);
+            }
             if (typeof browser !== 'undefined' && browser.cookies && browser.cookies.set) {
                 const p = browser.cookies.set(details);
                 if (p && typeof p.then === 'function') {
@@ -312,8 +319,9 @@ async function fetchWithTabFallback(url, options = {}) {
     if (activeTab && activeTab.id) {
         try {
             const bodyStr = options.body instanceof URLSearchParams ? options.body.toString() : options.body;
+            const tabTimeoutMs = options.timeoutMs || (options.method === 'POST' ? 45000 : 15000);
             const resp = await new Promise((res) => {
-                const timeout = setTimeout(() => res(null), 15000);
+                const timeout = setTimeout(() => res({ timeout: true }), tabTimeoutMs);
                 const msg = {
                     action: 'foxenProxyFetch',
                     url,
@@ -348,8 +356,14 @@ async function fetchWithTabFallback(url, options = {}) {
                     json: async () => JSON.parse(resp.text)
                 };
             }
+            if (resp && resp.timeout && options.method === 'POST') {
+                throw new Error('FunPay отвечает слишком долго (таймаут ответа вкладки). Проверьте страницу лотов.');
+            }
         } catch (e) {
-            console.warn('[Foxen] fetchWithTabFallback failed via tab, using direct fetch:', e.message);
+            console.warn('[Foxen] fetchWithTabFallback failed via tab:', e.message);
+            if (options.method === 'POST') {
+                throw e; // Не дублируем отправку POST-запроса в обход вкладки!
+            }
         }
     }
 
@@ -1176,7 +1190,7 @@ async function tgFetchProfileInfo() {
         }).length;
 
         let resolvedAvatar = (userProfile && userProfile.avatar) || (homeSnapshot && homeSnapshot.avatar) || '';
-        if (resolvedAvatar && /avatar\.png|default-avatar/i.test(resolvedAvatar)) {
+        if (resolvedAvatar && /(?:layout\/avatar\.png|default-avatar)/i.test(resolvedAvatar)) {
             resolvedAvatar = '';
         }
 
@@ -1741,229 +1755,252 @@ function sendImportProgressUpdate(progressData) {
 }
 
 async function processNextLotImport() {
-    const { [IMPORT_PROCESS_KEY]: process } = await fxnStorageGet(IMPORT_PROCESS_KEY);
-    
-    // Если процесса нет, или он отложен, или закончен - выходим.
-    if (!process || process.state === 'postponed' || process.currentIndex >= process.lots.length) {
-        if (process && process.currentIndex >= process.lots.length) {
-            await fxnStorageRemove(IMPORT_PROCESS_KEY);
-            sendImportProgressUpdate({ finished: true, lots: process.lots || [] });
-        }
+    if (_importCycleRunning) {
+        console.log('[Foxen Import] Процесс импорта уже выполняется, параллельный запуск предотвращен.');
         return;
     }
-
-    const currentLot = process.lots[process.currentIndex];
-    
-    // Если лот уже успешно создан или пропущен, переходим к следующему
-    if (currentLot.status === 'success' || currentLot.status === 'skipped') {
-        process.currentIndex++;
-        await fxnStorageSet({ [IMPORT_PROCESS_KEY]: process });
-        processNextLotImport(); // Сразу переходим к следующему
-        return;
-    }
-    
-    // Если попытки исчерпаны, останавливаемся
-    if (currentLot.retries >= RETRY_LIMIT) {
-        currentLot.status = 'error';
-        currentLot.error = `Превышен лимит попыток (${RETRY_LIMIT}). Процесс остановлен.`;
-        await fxnStorageSet({ [IMPORT_PROCESS_KEY]: process });
-        sendImportProgressUpdate(process);
-        return;
-    }
+    _importCycleRunning = true;
 
     try {
-        // Используем кэш авторизации (сбрасывается при смене аккаунта через setGoldenKey).
-        // forceRefresh=true убран — он делал HTTP-запрос к funpay.com для КАЖДОГО лота (спам).
-        // При смене аккаунта _authCache = null уже выставляется в setGoldenKey-хендлере,
-        // поэтому первый лот после смены аккаунта всегда получает свежие данные.
-        let auth = await getAuthDetailsForBackground();
-        if (!auth || (!auth.csrf_token && !auth.userId && !auth.golden_key)) {
-            auth = await getAuthDetailsForBackground(true);
-        }
-        if (!auth || (!auth.csrf_token && !auth.userId && !auth.golden_key)) {
-            throw new Error("Не авторизован на FunPay. Откройте вкладку funpay.com и войдите в аккаунт.");
-        }
-        console.log(`[Foxen Import] Используется аккаунт: userId=${auth.userId || '?'} username=${auth.username || '?'}`);
-
-        // Поддерживаем разные форматы хранения данных лота
-        const rawData = currentLot.data || currentLot.fields || currentLot || {};
-        const d = { ...rawData };
-
-        const nodeId = d.node_id || d.node || d.nodeId || currentLot.nodeId || currentLot.node_id || currentLot.node;
-        if (!nodeId) {
-            throw new Error(`У лота отсутствует ID категории (node_id). Невозможно создать предложение.`);
-        }
-
-        // КРИТИЧНО: FunPay привязывает form_created_at и csrf_token к форме редактирования категории.
-        // Обязательно загружаем свежую форму категории перед сохранением каждого лота, иначе сервер возвращает:
-        // "{"msg":"Обновите страницу и повторите попытку.","error":1}"
-        const editUrl = `https://funpay.com/lots/offerEdit?node=${nodeId}`;
-        const editHeaders = {
-            'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8'
-        };
-        if (auth.golden_key && auth.golden_key !== 'active_session') {
-            editHeaders['Cookie'] = auth.phpsessid ? `golden_key=${auth.golden_key}; PHPSESSID=${auth.phpsessid}` : `golden_key=${auth.golden_key}`;
-        }
-        const editResp = await fetchWithTabFallback(editUrl, {
-            credentials: 'include',
-            headers: editHeaders
-        });
-        if (!editResp.ok) throw new Error(`Не удалось открыть форму категории ${nodeId}: HTTP ${editResp.status}`);
-        const editHtml = await editResp.text();
-
-        const baseForm = await parseHtmlViaOffscreen(editHtml, 'parseLotEditPage');
-        if (!baseForm) {
-            if (/account\/login|form-signin/i.test(editHtml)) {
-                throw new Error('Сессия FunPay истекла (перенаправление на вход).');
+        const { [IMPORT_PROCESS_KEY]: process } = await fxnStorageGet(IMPORT_PROCESS_KEY);
+        
+        // Если процесса нет, или он отложен, или закончен - выходим.
+        if (!process || process.state === 'postponed' || process.currentIndex >= process.lots.length) {
+            if (process && process.currentIndex >= process.lots.length) {
+                await fxnStorageRemove(IMPORT_PROCESS_KEY);
+                sendImportProgressUpdate({ finished: true, lots: process.lots || [] });
             }
-            throw new Error(`Не удалось разобрать форму для категории ${nodeId}.`);
+            return;
         }
 
-        const freshCsrf = baseForm.csrf_token || auth.csrf_token;
-        const freshFormCreatedAt = baseForm.form_created_at;
+        const currentLot = process.lots[process.currentIndex];
+        
+        // Если лот уже успешно создан или пропущен, переходим к следующему
+        if (currentLot.status === 'success' || currentLot.status === 'skipped') {
+            process.currentIndex++;
+            await fxnStorageSet({ [IMPORT_PROCESS_KEY]: process });
+            _importCycleRunning = false;
+            processNextLotImport(); // Сразу переходим к следующему
+            return;
+        }
+        
+        // Если попытки исчерпаны, останавливаемся
+        if (currentLot.retries >= RETRY_LIMIT) {
+            currentLot.status = 'error';
+            currentLot.error = `Превышен лимит попыток (${RETRY_LIMIT}). Процесс остановлен.`;
+            await fxnStorageSet({ [IMPORT_PROCESS_KEY]: process });
+            sendImportProgressUpdate(process);
+            return;
+        }
 
-        // Список мета-полей, которые НЕ должны попадать в POST-запрос FunPay
-        const metaKeys = new Set([
-            'categoryName', 'sourceTitle', 'sourceCategory', 'title',
-            'nodeId', 'node', 'isOwn', 'rawPrice', 'priceCurrency',
-            'finalPrice', 'enDiffers', 'query', 'formError', 'csrf',
-            'csrf_token', 'form_created_at', 'status', 'retries', 'error', 'data', 'fields',
-            'autoDelivery', 'isChips'
-        ]);
-
-        const payload = { ...baseForm };
-
-        // Накладываем поля импортируемого лота
-        for (const [k, v] of Object.entries(d)) {
-            if (metaKeys.has(k)) continue;
-            if (v != null && typeof v !== 'object') {
-                payload[k] = String(v);
+        try {
+            let auth = await getAuthDetailsForBackground();
+            if (!auth || (!auth.csrf_token && !auth.userId && !auth.golden_key)) {
+                auth = await getAuthDetailsForBackground(true);
             }
-        }
-
-        // Ключевые параметры FunPay для создания лота
-        payload.node_id = String(nodeId);
-        payload.offer_id = '0'; // Всегда создаем новый лот
-        payload.location = 'trade';
-        payload.active = 'on';
-
-        // Свежие токены из только что открытой формы
-        if (freshCsrf) payload.csrf_token = freshCsrf;
-        if (freshFormCreatedAt) payload.form_created_at = freshFormCreatedAt;
-
-        // Удаляем deleted если пустое/0
-        if (payload.deleted === '' || payload.deleted === '0' || !payload.deleted) {
-            delete payload.deleted;
-        }
-
-        // Автоматическая адаптация полей (FunPay summary vs name)
-        if (payload['fields[summary][ru]'] && !payload['fields[name][ru]']) payload['fields[name][ru]'] = payload['fields[summary][ru]'];
-        if (payload['fields[summary][en]'] && !payload['fields[name][en]']) payload['fields[name][en]'] = payload['fields[summary][en]'];
-        if (payload['fields[name][ru]'] && !payload['fields[summary][ru]']) payload['fields[summary][ru]'] = payload['fields[name][ru]'];
-        if (payload['fields[name][en]'] && !payload['fields[summary][en]']) payload['fields[summary][en]'] = payload['fields[name][en]'];
-
-        // Нормализация цены (не обрезаем дробные значения, заменяем запятую на точку)
-        if (payload.price != null && payload.price !== '') {
-            let str = String(payload.price).trim().replace(',', '.');
-            let n = parseFloat(str);
-            if (!Number.isNaN(n) && n > 0) {
-                payload.price = str;
+            if (!auth || (!auth.csrf_token && !auth.userId && !auth.golden_key)) {
+                throw new Error("Не авторизован на FunPay. Откройте вкладку funpay.com и войдите в аккаунт.");
             }
-        }
+            console.log(`[Foxen Import] Используется аккаунт: userId=${auth.userId || '?'} username=${auth.username || '?'}`);
 
-        // Нормализация количества
-        if (!payload.amount) {
-            payload.amount = '1';
-        }
+            // Поддерживаем разные форматы хранения данных лота
+            const rawData = currentLot.data || currentLot.fields || currentLot || {};
+            const d = { ...rawData };
 
-        const formData = new URLSearchParams(payload);
+            const nodeId = d.node_id || d.node || d.nodeId || currentLot.nodeId || currentLot.node_id || currentLot.node;
+            if (!nodeId) {
+                throw new Error(`У лота отсутствует ID категории (node_id). Невозможно создать предложение.`);
+            }
 
-        const postOfferSave = async (curToken) => {
-            formData.set('csrf_token', curToken);
-            const headers = { 
-                "X-Requested-With": "XMLHttpRequest", 
-                "X-Csrf-Token": curToken,
-                'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
-                'Accept': 'application/json, text/javascript, */*; q=0.01'
+            // FunPay привязывает form_created_at и csrf_token к форме редактирования категории.
+            const editUrl = `https://funpay.com/lots/offerEdit?node=${nodeId}`;
+            const editHeaders = {
+                'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8'
             };
             if (auth.golden_key && auth.golden_key !== 'active_session') {
-                headers['Cookie'] = auth.phpsessid ? `golden_key=${auth.golden_key}; PHPSESSID=${auth.phpsessid}` : `golden_key=${auth.golden_key}`;
+                editHeaders['Cookie'] = auth.phpsessid ? `golden_key=${auth.golden_key}; PHPSESSID=${auth.phpsessid}` : `golden_key=${auth.golden_key}`;
             }
-            return await fetchWithTabFallback("https://funpay.com/lots/offerSave", {
-                method: "POST",
+            const editResp = await fetchWithTabFallback(editUrl, {
                 credentials: 'include',
-                headers,
-                body: formData
+                headers: editHeaders,
+                timeoutMs: 30000
             });
-        };
+            if (!editResp.ok) throw new Error(`Не удалось открыть форму категории ${nodeId}: HTTP ${editResp.status}`);
+            const editHtml = await editResp.text();
 
-        let response = await postOfferSave(freshCsrf || auth.csrf_token);
-        let rawText = await response.text();
-        let result = null;
-        try { result = JSON.parse(rawText); } catch (_) {}
+            const baseForm = await parseHtmlViaOffscreen(editHtml, 'parseLotEditPage');
+            if (!baseForm) {
+                if (/account\/login|form-signin/i.test(editHtml)) {
+                    throw new Error('Сессия FunPay истекла (перенаправление на вход).');
+                }
+                throw new Error(`Не удалось разобрать форму для категории ${nodeId}.`);
+            }
 
-        const isCsrfOrSessionError = response.status === 400 || (result && (result.error === 1 || result.error === true) && /обновит|csrf|token|session|auth/i.test(result.msg || ''));
+            const freshCsrf = baseForm.csrf_token || auth.csrf_token;
+            const freshFormCreatedAt = baseForm.form_created_at;
 
-        if (isCsrfOrSessionError) {
-            _authCache = null;
-            _authCacheTime = 0;
-            const freshAuth = await getAuthDetailsForBackground(true);
-            if (freshAuth && freshAuth.csrf_token) {
-                auth = freshAuth;
-                response = await postOfferSave(auth.csrf_token);
-                rawText = await response.text();
-                try { result = JSON.parse(rawText); } catch (_) {}
+            // Список мета-полей, которые НЕ должны попадать в POST-запрос FunPay
+            const metaKeys = new Set([
+                'categoryName', 'sourceTitle', 'sourceCategory', 'title',
+                'nodeId', 'node', 'isOwn', 'rawPrice', 'priceCurrency',
+                'finalPrice', 'enDiffers', 'query', 'formError', 'csrf',
+                'csrf_token', 'form_created_at', 'status', 'retries', 'error', 'data', 'fields',
+                'autoDelivery', 'isChips'
+            ]);
+
+            const payload = { ...baseForm };
+
+            // Накладываем поля импортируемого лота
+            for (const [k, v] of Object.entries(d)) {
+                if (metaKeys.has(k)) continue;
+                if (v != null && typeof v !== 'object') {
+                    payload[k] = String(v);
+                }
+            }
+
+            // Ключевые параметры FunPay для создания лота
+            payload.node_id = String(nodeId);
+            payload.offer_id = '0'; // Всегда создаем новый лот
+            payload.location = 'trade';
+            payload.active = 'on';
+
+            // Свежие токены из только что открытой формы
+            if (freshCsrf) payload.csrf_token = freshCsrf;
+            if (freshFormCreatedAt) payload.form_created_at = freshFormCreatedAt;
+
+            // Удаляем deleted если пустое/0
+            if (payload.deleted === '' || payload.deleted === '0' || !payload.deleted) {
+                delete payload.deleted;
+            }
+
+            // Автоматическая адаптация полей (FunPay summary vs name)
+            if (payload['fields[summary][ru]'] && !payload['fields[name][ru]']) payload['fields[name][ru]'] = payload['fields[summary][ru]'];
+            if (payload['fields[summary][en]'] && !payload['fields[name][en]']) payload['fields[name][en]'] = payload['fields[summary][en]'];
+            if (payload['fields[name][ru]'] && !payload['fields[summary][ru]']) payload['fields[summary][ru]'] = payload['fields[name][ru]'];
+            if (payload['fields[name][en]'] && !payload['fields[summary][en]']) payload['fields[summary][en]'] = payload['fields[name][en]'];
+
+            // Нормализация цены
+            if (payload.price != null && payload.price !== '') {
+                let str = String(payload.price).trim().replace(',', '.');
+                let n = parseFloat(str);
+                if (!Number.isNaN(n) && n > 0) {
+                    payload.price = str;
+                }
+            }
+
+            // Нормализация количества
+            if (!payload.amount) {
+                payload.amount = '1';
+            }
+
+            const formData = new URLSearchParams(payload);
+
+            const postOfferSave = async (curToken) => {
+                formData.set('csrf_token', curToken);
+                const headers = { 
+                    "X-Requested-With": "XMLHttpRequest", 
+                    "X-Csrf-Token": curToken,
+                    'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
+                    'Accept': 'application/json, text/javascript, */*; q=0.01'
+                };
+                if (auth.golden_key && auth.golden_key !== 'active_session') {
+                    headers['Cookie'] = auth.phpsessid ? `golden_key=${auth.golden_key}; PHPSESSID=${auth.phpsessid}` : `golden_key=${auth.golden_key}`;
+                }
+                return await fetchWithTabFallback("https://funpay.com/lots/offerSave", {
+                    method: "POST",
+                    credentials: 'include',
+                    headers,
+                    body: formData,
+                    timeoutMs: 45000
+                });
+            };
+
+            let response = await postOfferSave(freshCsrf || auth.csrf_token);
+            let rawText = await response.text();
+            let result = null;
+            try { result = JSON.parse(rawText); } catch (_) {}
+
+            const isCsrfOrSessionError = response.status === 400 || (result && (result.error === 1 || result.error === true) && /обновит|csrf|token|session|auth/i.test(result.msg || ''));
+
+            if (isCsrfOrSessionError) {
+                _authCache = null;
+                _authCacheTime = 0;
+                const freshAuth = await getAuthDetailsForBackground(true);
+                if (freshAuth && freshAuth.csrf_token) {
+                    auth = freshAuth;
+                    response = await postOfferSave(auth.csrf_token);
+                    rawText = await response.text();
+                    try { result = JSON.parse(rawText); } catch (_) {}
+                }
+            }
+
+            if (response.status === 429 || (result && /429|слишком много/i.test(result.msg || ''))) {
+                const backoffDelay = Math.min(60000, 15000 * Math.pow(2, currentLot.retries));
+                throw new Error(`HTTP 429: Лимит запросов FunPay. Пауза ${Math.round(backoffDelay / 1000)} сек...`);
+            }
+
+            const hasError = !result || result.error === 1 || result.error === true ||
+                (result.errors && (Array.isArray(result.errors) ? result.errors.length > 0 : Object.keys(result.errors).length > 0));
+
+            if (hasError) {
+                let msg = result?.msg || 'Ошибка сохранения лота';
+                if (result?.errors) {
+                    const parts = Array.isArray(result.errors)
+                        ? result.errors.map(e => Array.isArray(e) ? e[1] : e)
+                        : Object.values(result.errors);
+                    if (parts.length) msg = parts.join('; ');
+                }
+                if (!result) {
+                    const clean = rawText.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120);
+                    msg = `HTTP ${response.status}: ${clean || 'Пустой ответ'}`;
+                }
+                throw new Error(msg);
+            }
+
+            let createdOfferId = null;
+            const txt = JSON.stringify(result);
+            let m = txt.match(/"offer_id"\s*:\s*"?(\d+)"?/) || txt.match(/id=(\d+)/);
+            if (m) createdOfferId = m[1];
+            if (!createdOfferId && result.url) {
+                const um = String(result.url).match(/[?&]offer=(\d+)/) || String(result.url).match(/[?&]id=(\d+)/);
+                if (um) createdOfferId = um[1];
+            }
+
+            if (!createdOfferId && (result.url === 'https://funpay.com/' || result.url === 'https://funpay.com')) {
+                throw new Error('FunPay перенаправил на главную страницу (возможно, категория недоступна).');
+            }
+
+            currentLot.status = 'success';
+            currentLot.newId = createdOfferId || null;
+            currentLot.error = null;
+            process.currentIndex++;
+            await fxnStorageSet({ [IMPORT_PROCESS_KEY]: process });
+            sendImportProgressUpdate(process);
+
+            // Безопасная пауза 2.4 - 3.2 сек между созданием лотов
+            const safeDelay = 2400 + Math.floor(Math.random() * 800);
+            if (_importTimeoutId) clearTimeout(_importTimeoutId);
+            _importTimeoutId = setTimeout(processNextLotImport, safeDelay);
+
+        } catch (error) {
+            currentLot.retries++;
+            currentLot.status = 'pending';
+            currentLot.error = error.message;
+            await fxnStorageSet({ [IMPORT_PROCESS_KEY]: process });
+            sendImportProgressUpdate(process);
+            
+            if (currentLot.retries < RETRY_LIMIT) {
+                let retryDelay = RETRY_DELAY;
+                if (String(error.message).includes('429')) {
+                    retryDelay = Math.min(60000, 15000 * Math.pow(2, currentLot.retries - 1));
+                    console.warn(`[Foxen Import] FunPay 429 rate limit. Ожидание ${Math.round(retryDelay/1000)}с перед повтором...`);
+                }
+                if (_importTimeoutId) clearTimeout(_importTimeoutId);
+                _importTimeoutId = setTimeout(processNextLotImport, retryDelay);
             }
         }
-
-        const hasError = !result || result.error === 1 || result.error === true ||
-            (result.errors && (Array.isArray(result.errors) ? result.errors.length > 0 : Object.keys(result.errors).length > 0));
-
-        if (hasError) {
-            let msg = result?.msg || 'Ошибка сохранения лота';
-            if (result?.errors) {
-                const parts = Array.isArray(result.errors)
-                    ? result.errors.map(e => Array.isArray(e) ? e[1] : e)
-                    : Object.values(result.errors);
-                if (parts.length) msg = parts.join('; ');
-            }
-            if (!result) msg = `HTTP ${response.status}: ${rawText.slice(0, 100)}`;
-            throw new Error(msg);
-        }
-
-        // Проверяем, действительно ли создан лот (FunPay возвращает url с id/offer или offer_id в json)
-        let createdOfferId = null;
-        const txt = JSON.stringify(result);
-        let m = txt.match(/"offer_id"\s*:\s*"?(\d+)"?/) || txt.match(/id=(\d+)/);
-        if (m) createdOfferId = m[1];
-        if (!createdOfferId && result.url) {
-            const um = String(result.url).match(/[?&]offer=(\d+)/) || String(result.url).match(/[?&]id=(\d+)/);
-            if (um) createdOfferId = um[1];
-        }
-
-        if (!createdOfferId && (result.url === 'https://funpay.com/' || result.url === 'https://funpay.com')) {
-            throw new Error('FunPay перенаправил на главную страницу (возможно, категория недоступна).');
-        }
-
-        currentLot.status = 'success';
-        currentLot.newId = createdOfferId || null;
-        currentLot.error = null;
-        process.currentIndex++;
-        await fxnStorageSet({ [IMPORT_PROCESS_KEY]: process });
-        sendImportProgressUpdate(process);
-        setTimeout(processNextLotImport, 800); // Задержка между запросами
-
-    } catch (error) {
-        currentLot.retries++;
-        currentLot.status = 'pending';
-        currentLot.error = error.message;
-        await fxnStorageSet({ [IMPORT_PROCESS_KEY]: process });
-        sendImportProgressUpdate(process);
-        
-        // Если это была не последняя попытка, делаем таймаут
-        if (currentLot.retries < RETRY_LIMIT) {
-            setTimeout(processNextLotImport, RETRY_DELAY);
-        }
+    } finally {
+        _importCycleRunning = false;
     }
 }
 
@@ -1995,11 +2032,11 @@ function fxnSnapshotForKey(key) {
             }
         } catch (_) {}
 
-        // 2) Запоминаем текущую golden_key, чтобы вернуть её после запроса.
+        // 2) Запоминаем текущую golden_key активного аккаунта.
         const original = await fxnFindGoldenKey();
         const originalVal = original?.value || null;
 
-        // Если ключ совпадает с активным - просто грузим главную как есть.
+        // Если ключ совпадает с активным - безопасно грузим главную как есть (куки не меняются).
         if (originalVal && originalVal === key) {
             try {
                 const resp = await fetch('https://funpay.com/', { credentials: 'include', cache: 'no-store' });
@@ -2008,52 +2045,14 @@ function fxnSnapshotForKey(key) {
             } catch (e) { return null; }
         }
 
-        // Если текущий ключ определить не удалось — не подменяем куку вслепую,
-        // чтобы не испортить активную сессию пользователя!
-        if (!originalVal) {
-            return null;
-        }
-
-        const setKey = async (value) => {
-            let res = await fxnSetCookie({
-                url: 'https://funpay.com/',
-                name: 'golden_key',
-                value,
-                domain: '.funpay.com',
-                path: '/',
-                secure: true,
-                sameSite: 'lax',
-                expirationDate: Math.floor(Date.now() / 1000) + (365 * 24 * 60 * 60)
-            });
-            if (!res) {
-                await fxnSetCookie({
-                    url: 'https://funpay.com/',
-                    name: 'golden_key',
-                    value,
-                    path: '/',
-                    secure: true,
-                    sameSite: 'lax',
-                    expirationDate: Math.floor(Date.now() / 1000) + (365 * 24 * 60 * 60)
-                });
-            }
-        };
-
-        try {
-            // 3) Ставим cookie целевого аккаунта.
-            await setKey(key);
-            // 4) Грузим главную под этим аккаунтом.
-            const resp = await fetch('https://funpay.com/', { credentials: 'include', cache: 'no-store' });
-            const html = await resp.text();
-            return await parseHtmlViaOffscreen(html, 'parseAccountSnapshot');
-        } catch (e) {
-            return null;
-        } finally {
-            // 5) ВСЕГДА возвращаем исходную golden_key активного аккаунта!
-            // НИ В КОЕМ СЛУЧАЕ не удаляем куку!
-            try {
-                if (originalVal) await setKey(originalVal);
-            } catch (_) {}
-        }
+        // КРИТИЧЕСКИ ВАЖНО: Если ключ принадлежит другому (неактивному) аккаунту,
+        // НИ В КОЕМ СЛУЧАЕ НЕЛЬЗЯ подменять куки в глобальном браузере через chrome.cookies.set!
+        // Временная подмена куки в фоновом режиме:
+        // 1) Перезаписывает PHPSESSID в cookie-jar браузера сессией другого аккаунта.
+        // 2) Приводит к session hijacking detection со стороны FunPay при фоновых запросах с открытых вкладок.
+        // 3) Разлогинивает пользователя из активного аккаунта (вылет из аккаунта).
+        // Для неактивных аккаунтов возвращаем null (их данные берутся из локального кэша).
+        return null;
     };
     // сериализация
     const next = _fxnSnapChain.then(run, run);
@@ -2145,6 +2144,22 @@ async function fxnBackgroundTranslate(text, targetLang = 'en', sourceLang = 'aut
 
 // --- Главный обработчик сообщений ---
 chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
+    if (request && request.action === 'fxnFetchTelegramNews') {
+        const channel = (request.channel || 'FoxenFF').replace(/^@/, '').trim();
+        const forceRefresh = !!request.forceRefresh;
+
+        (async () => {
+            try {
+                const data = await fetchTelegramNews(channel, forceRefresh);
+                sendResponse({ ok: true, data });
+            } catch (err) {
+                console.warn('[Foxen] Telegram news fetch error:', err);
+                sendResponse({ ok: false, error: (err && err.message) || String(err) });
+            }
+        })();
+        return true;
+    }
+
     if (request && request.action === 'fxnRaiseAllNow') {
         runBumpCycle()
             .then(res => sendResponse({ ok: true, summary: res || {} }))
@@ -3554,11 +3569,16 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
         return true;
     }
 
-    if (request.action === 'startLotImport') {
+        if (request.action === 'startLotImport') {
         (async () => {
+            if (_importTimeoutId) {
+                clearTimeout(_importTimeoutId);
+                _importTimeoutId = null;
+            }
+            _importCycleRunning = false;
             const importProcess = {
                 name: request.fileName || `Импорт от ${new Date().toLocaleString()}`,
-                state: 'running', // 'running', 'postponed'
+                state: 'running',
                 lots: request.lots.map(lot => ({ ...lot, status: 'pending', retries: 0, error: null })),
                 currentIndex: 0
             };
@@ -3572,10 +3592,9 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
 
     if (request.action === 'resumeLotImport') {
         (async () => {
-             const { [IMPORT_PROCESS_KEY]: process } = await fxnStorageGet(IMPORT_PROCESS_KEY);
-             if (process) {
-                process.state = 'running'; // Меняем статус на "в процессе"
-                // Сбрасываем счетчик попыток для всех лотов с ошибками
+            const { [IMPORT_PROCESS_KEY]: process } = await fxnStorageGet(IMPORT_PROCESS_KEY);
+            if (process) {
+                process.state = 'running';
                 process.lots.forEach(lot => {
                     if (lot.status === 'error') {
                         lot.retries = 0;
@@ -3584,21 +3603,36 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
                 });
                 await fxnStorageSet({ [IMPORT_PROCESS_KEY]: process });
                 sendResponse({ success: true });
-                processNextLotImport(); // Запускаем процесс
-             } else {
+                if (_importTimeoutId) {
+                    clearTimeout(_importTimeoutId);
+                    _importTimeoutId = null;
+                }
+                _importCycleRunning = false;
+                processNextLotImport();
+            } else {
                 sendResponse({ success: false, error: 'Процесс импорта не найден.' });
-             }
+            }
         })();
         return true;
     }
 
     if (request.action === 'cancelLotImport') {
-        fxnStorageRemove(IMPORT_PROCESS_KEY).then(() => sendResponse({success: true}));
+        if (_importTimeoutId) {
+            clearTimeout(_importTimeoutId);
+            _importTimeoutId = null;
+        }
+        _importCycleRunning = false;
+        fxnStorageRemove(IMPORT_PROCESS_KEY).then(() => sendResponse({ success: true }));
         return true;
     }
 
     if (request.action === 'postponeLotImport') {
         (async () => {
+            if (_importTimeoutId) {
+                clearTimeout(_importTimeoutId);
+                _importTimeoutId = null;
+            }
+            _importCycleRunning = false;
             const { [IMPORT_PROCESS_KEY]: process } = await fxnStorageGet(IMPORT_PROCESS_KEY);
             if (process) {
                 process.state = 'postponed';
@@ -3621,8 +3655,12 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
                 await fxnStorageSet({ [IMPORT_PROCESS_KEY]: process });
                 sendImportProgressUpdate(process);
                 
-                // Если пропущенный лот был текущим, немедленно запускаем следующий
                 if (process.currentIndex === request.index) {
+                    if (_importTimeoutId) {
+                        clearTimeout(_importTimeoutId);
+                        _importTimeoutId = null;
+                    }
+                    _importCycleRunning = false;
                     processNextLotImport();
                 }
 
@@ -3633,7 +3671,6 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
         })();
         return true;
     }
-    // --- КОНЕЦ ИЗМЕНЕННОГО БЛОКА ---
 
     if (request.action === 'getGoldenKey') {
         (async () => {
@@ -3647,18 +3684,23 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
             try {
                 if (!request.key) throw new Error('Пустой ключ аккаунта.');
 
-                // 1) Снимаем ВСЕ golden_key куки для funpay.com (включая host-only и httpOnly).
+                // 1) Снимаем ВСЕ golden_key И PHPSESSID куки для funpay.com (включая host-only и httpOnly).
+                // Удаление старого PHPSESSID критически важно, чтобы FunPay не увидел несоответствие
+                // между сессией старого аккаунта и новым golden_key и не сбросил авторизацию!
                 try {
-                    const existing = await fxnGetAllCookies({ domain: 'funpay.com' });
-                    for (const c of (existing || [])) {
-                        if (c.name !== 'golden_key') continue;
-                        const proto = c.secure ? 'https' : 'http';
-                        const host = c.domain.replace(/^\./, '');
-                        await fxnRemoveCookie({
-                            url: `${proto}://${host}${c.path || '/'}`,
-                            name: 'golden_key',
-                            storeId: c.storeId
-                        });
+                    const domainsToClean = ['funpay.com', '.funpay.com', 'sfunpay.com', '.sfunpay.com', 'support.funpay.com', '.support.funpay.com'];
+                    for (const dom of domainsToClean) {
+                        const existing = await fxnGetAllCookies({ domain: dom });
+                        for (const c of (existing || [])) {
+                            if (c.name !== 'golden_key' && c.name !== 'PHPSESSID') continue;
+                            const proto = c.secure ? 'https' : 'http';
+                            const host = c.domain.replace(/^\./, '');
+                            await fxnRemoveCookie({
+                                url: `${proto}://${host}${c.path || '/'}`,
+                                name: c.name,
+                                storeId: c.storeId
+                            });
+                        }
                     }
                 } catch (_) {}
 
@@ -3968,19 +4010,19 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
                 let targetKey = null;
                 let targetPhp = null;
 
-                // 1) Если передан username текущего таба, ищем ключ именно этого аккаунта в foxenAccounts
+                // 1) Если передан username активного пользователя, проверяем сохранённые аккаунты foxenAccounts
                 if (requestedUser) {
                     try {
                         const stored = await fxnStorageGet(['foxenAccounts']);
                         const accs = stored?.foxenAccounts || [];
-                        const matched = accs.find(a => (a.name || '').trim().toLowerCase() === requestedUser.toLowerCase());
+                        const matched = accs.find(a => (a.name || a.username || '').trim().toLowerCase() === requestedUser.toLowerCase());
                         if (matched?.key) {
                             targetKey = matched.key;
                         }
                     } catch (_) {}
                 }
 
-                // 2) Если в сохранённых аккаунтах не найден, берём из куки вкладки-отправителя
+                // 2) Если ключ не найден по имени, проверяем куки вкладки-отправителя (sender tab)
                 if (!targetKey) {
                     const storeId = sender?.tab?.cookieStoreId || null;
                     const gkCookie = await fxnFindGoldenKey(storeId);
@@ -3998,145 +4040,289 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
                 const ua = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36';
                 const supportBase = 'https://support.funpay.com';
 
-                // 3) Синхронизация сессии на support.funpay.com с активным аккаунтом
-                if (typeof globalThis._currentSupportUser === 'undefined') {
-                    globalThis._currentSupportUser = null;
-                    globalThis._currentSupportKey = null;
-                }
-
-                const needResync = (globalThis._currentSupportUser !== (requestedUser || targetKey)) || (globalThis._currentSupportKey !== targetKey);
-                if (needResync) {
-                    // Удаляем старые куки support.funpay.com, чтобы сбросить чужую сессию
+                // Синхронизация golden_key для support.funpay.com
+                async function syncSupportCookies() {
+                    if (!targetKey) return;
                     try {
-                        const oldSupportCookies = await fxnGetAllCookies({ domain: 'support.funpay.com' });
-                        for (const c of (oldSupportCookies || [])) {
-                            await fxnRemoveCookie({
-                                url: `https://support.funpay.com${c.path || '/'}`,
-                                name: c.name,
-                                storeId: c.storeId
+                        const currentYearExpiry = Math.floor(Date.now() / 1000) + (365 * 24 * 60 * 60);
+
+                        // Проверяем текущую куку golden_key на .funpay.com
+                        const existing = await fxnFindGoldenKey();
+                        const expirationDate = (existing && existing.expirationDate && existing.expirationDate > Math.floor(Date.now() / 1000))
+                            ? existing.expirationDate
+                            : currentYearExpiry;
+
+                        // Если кука на .funpay.com отсутствует или имеет другой ключ или потеряла expirationDate, обновляем с сохранением срока
+                        if (!existing || existing.value !== targetKey || !existing.expirationDate) {
+                            await fxnSetCookie({
+                                url: 'https://funpay.com/',
+                                name: 'golden_key',
+                                value: targetKey,
+                                domain: '.funpay.com',
+                                path: '/',
+                                secure: true,
+                                sameSite: 'lax',
+                                expirationDate
                             });
                         }
-                    } catch (_) {}
 
-                    // Запрашиваем SSO авторизацию через funpay.com/support/sso
-                    try {
-                        const ssoResp = await fetch('https://funpay.com/support/sso?return_to=%2Ftickets', {
-                            method: 'GET',
-                            redirect: 'manual',
-                            headers: { 'Cookie': baseCookie, 'User-Agent': ua }
+                        // Для support.funpay.com устанавливаем куку с обязательным expirationDate (1 год)
+                        await fxnSetCookie({
+                            url: 'https://support.funpay.com/',
+                            name: 'golden_key',
+                            value: targetKey,
+                            path: '/',
+                            secure: true,
+                            sameSite: 'lax',
+                            expirationDate
                         });
-                        const loc = ssoResp.headers.get('location');
-                        if (loc) {
-                            const ssoTarget = loc.startsWith('http') ? loc : `https://support.funpay.com${loc}`;
-                            await fetch(ssoTarget, {
-                                method: 'GET',
-                                redirect: 'follow',
-                                credentials: 'include',
-                                headers: { 'User-Agent': ua }
-                            });
-                        }
-                    } catch (ssoErr) {
-                        console.warn('[Foxen Support SSO]', ssoErr);
-                    }
-
-                    globalThis._currentSupportUser = requestedUser || targetKey;
-                    globalThis._currentSupportKey = targetKey;
+                    } catch (_) {}
+                    // ВНИМАНИЕ: PHPSESSID от funpay.com нельзя устанавливать на support.funpay.com, это разные сессии!
                 }
 
                 async function sfetchSupport(url, opts = {}) {
-                    let supportCookies = [];
-                    try {
-                        supportCookies = await fxnGetAllCookies({ domain: 'support.funpay.com' });
-                    } catch (_) {}
-                    const cookieHeader = (supportCookies || []).map(c => `${c.name}=${c.value}`).join('; ');
+                    await syncSupportCookies();
 
-                    const fetchHeaders = {
-                        ...(opts.headers || {}),
-                        'User-Agent': ua
-                    };
-                    if (cookieHeader) {
-                        fetchHeaders['Cookie'] = cookieHeader;
-                    } else {
-                        fetchHeaders['Cookie'] = baseCookie;
+                    // 1) Пробуем выполнить через открытую вкладку support.funpay.com (если есть), так как там уже есть реальная сессия
+                    try {
+                        const suppTabs = await new Promise(res => {
+                            try {
+                                if (typeof chrome !== 'undefined' && chrome.tabs && chrome.tabs.query) {
+                                    chrome.tabs.query({ url: "*://support.funpay.com/*" }, t => res(t || []));
+                                } else if (typeof browser !== 'undefined' && browser.tabs && browser.tabs.query) {
+                                    browser.tabs.query({ url: "*://support.funpay.com/*" }).then(res).catch(() => res([]));
+                                } else {
+                                    res([]);
+                                }
+                            } catch (_) { res([]); }
+                        });
+
+                        const activeSuppTab = (suppTabs || []).find(t => t.active) || (suppTabs || [])[0];
+                        if (activeSuppTab && activeSuppTab.id) {
+                            const tabRes = await new Promise(res => {
+                                const timeout = setTimeout(() => res(null), 12000);
+                                try {
+                                    chrome.tabs.sendMessage(activeSuppTab.id, {
+                                        action: 'foxenProxySupportFetch',
+                                        url,
+                                        options: opts
+                                    }, r => {
+                                        clearTimeout(timeout);
+                                        res(r || null);
+                                    });
+                                } catch (_) {
+                                    clearTimeout(timeout);
+                                    res(null);
+                                }
+                            });
+
+                            if (tabRes && tabRes.success) {
+                                return {
+                                    ok: tabRes.ok,
+                                    status: tabRes.status,
+                                    url: tabRes.url || url,
+                                    text: async () => tabRes.text || '',
+                                    json: async () => JSON.parse(tabRes.text || '{}')
+                                };
+                            }
+                        }
+                    } catch (tabFetchErr) {
+                        console.warn('[Foxen Support] Tab proxy fetch failed, falling back to background fetch:', tabFetchErr);
                     }
 
+                    // 2) Фоновый fetch из Service Worker
                     let resp = await fetch(url, {
                         ...opts,
                         credentials: 'include',
-                        headers: fetchHeaders
+                        headers: {
+                            ...(opts.headers || {}),
+                            'User-Agent': ua
+                        }
                     });
 
-                    // Если поддержка перенаправила на страницу входа — сессия слетела или не успела подхватиться, делаем быстрый SSO повтор
-                    if (resp.url && (resp.url.includes('/login') || resp.url.includes('/users/auth'))) {
+                    // 3) Если поддержка перенаправила на страницу входа или отдала 401 — выполняем SSO через funpay.com/support/
+                    if (resp.url && (resp.url.includes('/login') || resp.url.includes('/users/auth') || resp.status === 401 || resp.status === 403)) {
                         try {
-                            const ssoResp = await fetch('https://funpay.com/support/sso?return_to=%2Ftickets', {
+                            await fetch('https://funpay.com/support/', {
                                 method: 'GET',
-                                redirect: 'manual',
-                                headers: { 'Cookie': baseCookie, 'User-Agent': ua }
+                                credentials: 'include',
+                                redirect: 'follow',
+                                headers: { 'User-Agent': ua }
                             });
-                            const loc = ssoResp.headers.get('location');
-                            if (loc) {
-                                const ssoTarget = loc.startsWith('http') ? loc : `https://support.funpay.com${loc}`;
-                                await fetch(ssoTarget, {
-                                    method: 'GET',
-                                    redirect: 'follow',
-                                    credentials: 'include',
-                                    headers: { 'User-Agent': ua }
-                                });
-                                let freshCookies = [];
-                                try { freshCookies = await fxnGetAllCookies({ domain: 'support.funpay.com' }); } catch (_) {}
-                                const freshHeader = (freshCookies || []).map(c => `${c.name}=${c.value}`).join('; ');
-                                if (freshHeader) fetchHeaders['Cookie'] = freshHeader;
-                                resp = await fetch(url, { ...opts, credentials: 'include', headers: fetchHeaders });
-                            }
+                            await syncSupportCookies();
+                            resp = await fetch(url, {
+                                ...opts,
+                                credentials: 'include',
+                                headers: { ...(opts.headers || {}), 'User-Agent': ua }
+                            });
                         } catch (_) {}
                     }
 
                     return resp;
                 }
 
+                // Быстрый парсер заявок регулярными выражениями (работает мгновенно в Service Worker без DOMParser и offscreen)
+                function parseSupportTicketsRegex(html) {
+                    if (!html || typeof html !== 'string') return [];
+                    const tickets = [];
+                    const itemRegex = /<a\s+[^>]*class=["'][^"']*ticket-item[^"']*["'][^>]*>([\s\S]*?)<\/a>/gi;
+                    let m;
+                    while ((m = itemRegex.exec(html)) !== null) {
+                        const fullA = m[0];
+                        const body = m[1];
+
+                        const mHref = fullA.match(/href=["']([^"']+)["']/i);
+                        const href = mHref ? mHref[1] : '';
+                        const mId = href.match(/\/tickets\/(\d+)/i);
+                        if (!mId) continue;
+                        const id = mId[1];
+
+                        const mTitle = body.match(/class=["'][^"']*col-12[^"']*["'][^>]*>([\s\S]*?)<\/div>/i);
+                        const title = mTitle ? mTitle[1].replace(/<[^>]+>/g, '').trim() : `Заявка #${id}`;
+
+                        const mDate = body.match(/class=["'][^"']*text-secondary[^"']*["'][^>]*>([\s\S]*?)<\/span>/i);
+                        const date = mDate ? mDate[1].replace(/<[^>]+>/g, '').trim() : '';
+
+                        const mBadge = body.match(/class=["'][^"']*badge[^"']*["'][^>]*>([\s\S]*?)<\/span>/i);
+                        let status = mBadge ? mBadge[1].replace(/<[^>]+>/g, '').trim() : '';
+                        if (!status) {
+                            if (body.includes('bg-danger')) status = 'Открыта';
+                            else if (body.includes('bg-warning')) status = 'В ожидании';
+                            else if (body.includes('bg-success')) status = 'Решена';
+                            else status = 'Закрыта';
+                        }
+
+                        tickets.push({ id, title, status, lastUpdate: date, sortKey: parseInt(id, 10) });
+                    }
+                    return tickets;
+                }
+
+                async function parseTicketsFast(html) {
+                    const parsed = parseSupportTicketsRegex(html);
+                    if (parsed && parsed.length) return parsed;
+                    try {
+                        const offParsed = await parseHtmlViaOffscreen(html, 'parseSupportTickets');
+                        if (offParsed && offParsed.length) return offParsed;
+                    } catch (_) {}
+                    return [];
+                }
+
                 if (request.action === 'getUnconfirmedOrders') {
-                    const r = await fetch('https://funpay.com/orders/trade?state=paid', {
-                        headers: { 'Cookie': baseCookie, 'User-Agent': ua }
-                    });
-                    const html = await r.text();
-                    const ids = await parseHtmlViaOffscreen(html, 'parseOrdersPage');
+                    const ageHours = Number(request.ageHours) > 0 ? Number(request.ageHours) : 24;
+                    let ids = [];
+                    try {
+                        // Запрашиваем исключительно статус paid (оплаченные / неподтверждённые сделки)
+                        // Через fetchWithTabFallback отправляем запрос из контекста активной вкладки FunPay текущего пользователя!
+                        const targetOrdersUrl = 'https://funpay.com/orders/trade?status=paid';
+                        let r = await fetchWithTabFallback(targetOrdersUrl, { credentials: 'include' });
+                        if (!r || !r.ok) {
+                            r = await fetch(targetOrdersUrl, {
+                                credentials: 'include',
+                                headers: { 'User-Agent': ua }
+                            });
+                        }
+                        if (r && r.ok) {
+                            const html = await r.text();
+                            ids = await parseHtmlViaOffscreen(html, 'parseOrdersPage', { ageHours });
+                        }
+                    } catch (fetchErr) {
+                        console.error('Foxen: error fetching unconfirmed orders:', fetchErr);
+                    }
                     sendResponse({ success: true, orderIds: (ids || []).slice(0, request.maxOrders || 5) });
                     return;
                 }
 
                 if (request.action === 'supportGetTickets') {
-                    const all = [];
-                    const seen = new Set();
-                    const MAX_PAGES = 30;
-
-                    const loadStatus = async (status) => {
-                        for (let page = 1; page <= MAX_PAGES; page++) {
-                            let pageTickets = null;
+                    // 1. Проверяем, открыта ли вкладка support.funpay.com (в ней уже есть сессия и данные)
+                    try {
+                        const suppTabs = await new Promise(res => {
                             try {
-                                const r = await sfetchSupport(`${supportBase}/tickets?status=${status}&order=last_answered&page=${page}`);
-                                if (!r.ok || r.status === 404) break;
-                                const html = await r.text();
-                                pageTickets = await parseHtmlViaOffscreen(html, 'parseSupportTickets');
-                            } catch (pageErr) {
-                                if (page === 1 && status === 'all') throw pageErr;
-                                break;
-                            }
-                            if (!pageTickets || !pageTickets.length) break;
-                            let added = 0;
-                            for (const t of pageTickets) {
-                                if (t && t.id != null && !seen.has(t.id)) {
-                                    seen.add(t.id);
-                                    all.push(t);
-                                    added++;
+                                if (typeof chrome !== 'undefined' && chrome.tabs && chrome.tabs.query) {
+                                    chrome.tabs.query({ url: "*://support.funpay.com/*" }, t => res(t || []));
+                                } else if (typeof browser !== 'undefined' && browser.tabs && browser.tabs.query) {
+                                    browser.tabs.query({ url: "*://support.funpay.com/*" }).then(res).catch(() => res([]));
+                                } else {
+                                    res([]);
+                                }
+                            } catch (_) { res([]); }
+                        });
+
+                        const activeSuppTab = suppTabs.find(t => t.active) || suppTabs[0];
+                        if (activeSuppTab && activeSuppTab.id) {
+                            const tabData = await new Promise(res => {
+                                const timeout = setTimeout(() => res(null), 4000);
+                                try {
+                                    chrome.tabs.sendMessage(activeSuppTab.id, { action: 'foxenGetSupportTickets' }, r => {
+                                        clearTimeout(timeout);
+                                        res(r || null);
+                                    });
+                                } catch (_) {
+                                    clearTimeout(timeout);
+                                    res(null);
+                                }
+                            });
+                            if (tabData && tabData.success && tabData.html) {
+                                const tabTickets = await parseTicketsFast(tabData.html);
+                                if (tabTickets && tabTickets.length) {
+                                    console.log('[Foxen Support] Loaded tickets from open support tab:', tabTickets.length);
+                                    sendResponse({ success: true, tickets: tabTickets });
+                                    return;
                                 }
                             }
-                            if (added === 0) break;
                         }
-                    };
+                    } catch (suppTabErr) {
+                        console.warn('[Foxen Support] Tab query failed:', suppTabErr);
+                    }
 
-                    await loadStatus('all');
-                    try { await loadStatus('active'); } catch (_) {}
+                    // 2. Фоновый сбор через sfetchSupport с пагинацией
+                    const all = [];
+                    const seen = new Set();
+                    const MAX_PAGES = 10;
+
+                    for (let page = 1; page <= MAX_PAGES; page++) {
+                        const pageParam = page > 1 ? `&page=${page}` : '';
+                        const fetchUrl = `${supportBase}/tickets?status=all&order=last_answered${pageParam}`;
+                        let pageTickets = null;
+                        try {
+                            const r = await sfetchSupport(fetchUrl);
+                            if (!r.ok || r.status === 404) break;
+                            const html = await r.text();
+                            pageTickets = await parseTicketsFast(html);
+                        } catch (pageErr) {
+                            console.warn('Foxen: error loading support tickets page', page, pageErr);
+                            break;
+                        }
+
+                        if (!pageTickets || !pageTickets.length) break;
+
+                        let added = 0;
+                        for (const t of pageTickets) {
+                            if (t && t.id != null && !seen.has(t.id)) {
+                                seen.add(t.id);
+                                all.push(t);
+                                added++;
+                            }
+                        }
+
+                        if (added === 0 || pageTickets.length < 10) break;
+                    }
+
+                    // 3. Fallback: если status=all не вернул, пробуем прямой URL /tickets
+                    if (!all.length) {
+                        try {
+                            const r = await sfetchSupport(`${supportBase}/tickets`);
+                            if (r.ok) {
+                                const html = await r.text();
+                                const directTickets = await parseTicketsFast(html);
+                                for (const t of (directTickets || [])) {
+                                    if (t && t.id != null && !seen.has(t.id)) {
+                                        seen.add(t.id);
+                                        all.push(t);
+                                    }
+                                }
+                            }
+                        } catch (_) {}
+                    }
 
                     sendResponse({ success: true, tickets: all });
                     return;
@@ -4162,25 +4348,84 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
                     const { categoryId, fieldValues, message } = request;
                     const formResp = await sfetchSupport(`${supportBase}/tickets/new/${categoryId}`);
                     const formHtml = await formResp.text();
-                    const token = await parseHtmlViaOffscreen(formHtml, 'parseSupportFormToken');
-                    if (!token) { sendResponse({ success: false, error: 'Не удалось получить токен формы (возможно, не авторизован в ТП)' }); return; }
+                    const formInfo = await parseHtmlViaOffscreen(formHtml, 'parseSupportFormInfo');
+                    const token = formInfo?.token || (await parseHtmlViaOffscreen(formHtml, 'parseSupportFormToken'));
+                    if (!token) {
+                        sendResponse({ success: false, error: 'Не удалось получить токен формы (возможно, не авторизован в ТП)' });
+                        return;
+                    }
+
                     const params = new URLSearchParams();
                     Object.entries(fieldValues || {}).forEach(([k, v]) => { if (v) params.set(k, v); });
-                    if (message) params.set('ticket[comment][body_html]', `<p>${message}</p>`);
+                    if (message) {
+                        const formattedHtml = message.split('\n')
+                            .map(line => {
+                                const escaped = line.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+                                return escaped.trim() ? `<p>${escaped}</p>` : '<p><br></p>';
+                            })
+                            .join('');
+                        params.set('ticket[comment][body_html]', formattedHtml || `<p>${message}</p>`);
+                    }
                     params.set('ticket[comment][attachments]', '');
                     params.set('ticket[_token]', token);
-                    const createResp = await sfetchSupport(`${supportBase}/tickets/create/${categoryId}`, {
+                    if (formInfo?.csrfToken) {
+                        params.set('csrf_token', formInfo.csrfToken);
+                    }
+
+                    // Целевой URL: в FunPay Support форма /tickets/new/${categoryId} шлёт POST на саму себя
+                    let targetPostUrl = `${supportBase}/tickets/new/${categoryId}`;
+                    if (formInfo?.formAction && formInfo.formAction !== '/search') {
+                        try {
+                            targetPostUrl = new URL(formInfo.formAction, `${supportBase}/tickets/new/${categoryId}`).href;
+                        } catch (_) {}
+                    }
+
+                    const postHeaders = {
+                        'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
+                        'X-Requested-With': 'XMLHttpRequest',
+                        'Accept': 'application/json, text/javascript, */*; q=0.01',
+                        'Referer': `${supportBase}/tickets/new/${categoryId}`
+                    };
+                    if (formInfo?.csrfToken) {
+                        postHeaders['X-CSRF-Token'] = formInfo.csrfToken;
+                    }
+
+                    let createResp = await sfetchSupport(targetPostUrl, {
                         method: 'POST',
-                        headers: { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8', 'X-Requested-With': 'XMLHttpRequest', 'Accept': 'application/json', 'Referer': `${supportBase}/tickets/new/${categoryId}` },
+                        headers: postHeaders,
                         body: params.toString()
                     });
+
+                    // Fallback: если сама себя вернула 404/405, пробуем альтернативный /tickets/create/${categoryId}
+                    if ((createResp.status === 404 || createResp.status === 405) && targetPostUrl !== `${supportBase}/tickets/create/${categoryId}`) {
+                        createResp = await sfetchSupport(`${supportBase}/tickets/create/${categoryId}`, {
+                            method: 'POST',
+                            headers: postHeaders,
+                            body: params.toString()
+                        });
+                    }
+
                     const body = await createResp.text();
                     let ticketId = null;
-                    try { ticketId = JSON.parse(body)?.action?.url?.split('/').pop(); } catch (_) {}
+                    try {
+                        const actionUrl = JSON.parse(body)?.action?.url || '';
+                        const parts = actionUrl.split('/').filter(Boolean);
+                        ticketId = parts[parts.length - 1] || null;
+                    } catch (_) {}
+                    if (!ticketId && createResp.url) {
+                        const m = createResp.url.match(/\/tickets\/(\d+)/);
+                        if (m) ticketId = m[1];
+                    }
+                    if (!ticketId && body) {
+                        const m = body.match(/\/tickets\/(\d+)/);
+                        if (m) ticketId = m[1];
+                    }
+
                     if (!createResp.ok && createResp.status >= 400) {
                         let errMsg = `Ошибка ${createResp.status}`;
                         try { errMsg = JSON.parse(body)?.error || errMsg; } catch (_) {}
-                        sendResponse({ success: false, error: errMsg }); return;
+                        sendResponse({ success: false, error: errMsg });
+                        return;
                     }
                     sendResponse({ success: true, ticketId });
                     return;
@@ -4197,7 +4442,15 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
                 if (request.action === 'supportAddComment') {
                     const { ticketId, message, token } = request;
                     const params = new URLSearchParams();
-                    params.set('add_comment[comment][body_html]', `<p>${message}</p>`);
+                    if (message) {
+                        const formattedHtml = message.split('\n')
+                            .map(line => {
+                                const escaped = line.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+                                return escaped.trim() ? `<p>${escaped}</p>` : '<p><br></p>';
+                            })
+                            .join('');
+                        params.set('add_comment[comment][body_html]', formattedHtml || `<p>${message}</p>`);
+                    }
                     params.set('add_comment[comment][attachments]', '');
                     params.set('add_comment[_token]', token);
                     const r = await sfetchSupport(`${supportBase}/tickets/${ticketId}/comments/create`, {
@@ -4409,3 +4662,270 @@ chrome.runtime.onUpdateAvailable.addListener(function(details) {
     console.log("Foxen: доступно обновление до версии " + details.version + ". применение...");
     chrome.runtime.reload();
 });
+
+// =============================================================================
+// Telegram Channel News Sync Feature
+// =============================================================================
+async function fetchTelegramNews(channel = 'FoxenFF', forceRefresh = false) {
+    const cleanChannel = (channel || 'FoxenFF').replace(/^@/, '').trim() || 'FoxenFF';
+    const cacheKey = `fxn_tg_news_${cleanChannel}`;
+    const cacheTimeKey = `fxn_tg_news_time_${cleanChannel}`;
+
+    if (!forceRefresh) {
+        const stored = await chrome.storage.local.get([cacheKey, cacheTimeKey]);
+        const age = Date.now() - (stored[cacheTimeKey] || 0);
+        if (stored[cacheKey] && Array.isArray(stored[cacheKey]) && stored[cacheKey].length > 0 && age < 3 * 60 * 1000) {
+            return { channel: cleanChannel, posts: stored[cacheKey], cached: true, timestamp: stored[cacheTimeKey] };
+        }
+    }
+
+    const url = `https://t.me/s/${encodeURIComponent(cleanChannel)}`;
+    const response = await fetch(url, {
+        headers: {
+            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
+        },
+        cache: 'no-store'
+    });
+
+    if (!response.ok) {
+        throw new Error(`HTTP error ${response.status} fetching Telegram channel ${cleanChannel}`);
+    }
+
+    const html = await response.text();
+    let posts = parseTelegramChannelHtml(html, cleanChannel);
+
+    if (posts && posts.length > 0) {
+        // Take top 6 candidate posts for enrichment
+        const topCandidates = posts.slice(0, 6);
+
+        // Enrich any article / unsupported media / missing text posts
+        for (const p of topCandidates) {
+            if (p.isUnsupportedMedia || (!p.plainText && !p.image)) {
+                try {
+                    const postRes = await fetch(`https://t.me/${p.id}`, {
+                        headers: {
+                            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
+                        },
+                        cache: 'no-store'
+                    });
+                    if (postRes.ok) {
+                        const postHtml = await postRes.text();
+                        const descMatch = postHtml.match(/<meta property="og:description" content="([\s\S]*?)"/i) 
+                                       || postHtml.match(/<meta name="twitter:description" content="([\s\S]*?)"/i);
+                        const imgMatch = postHtml.match(/<meta property="og:image" content="([^"]+)"/i) 
+                                      || postHtml.match(/<meta property="twitter:image" content="([^"]+)"/i);
+                        
+                        if (descMatch && descMatch[1]) {
+                            const cleanDesc = cleanTgRawText(descMatch[1]);
+                            p.plainText = cleanDesc;
+                            p.textHtml = cleanDesc.replace(/\n/g, '<br/>');
+                            p.isArticle = true;
+                        }
+                        if (!p.image && imgMatch && imgMatch[1] && !imgMatch[1].includes('telegram-logo')) {
+                            p.image = imgMatch[1];
+                        }
+                    }
+                } catch (_) {}
+            }
+        }
+
+        posts = topCandidates.slice(0, 5);
+
+        // Convert external images to Data URLs so they never fail in any browser
+        for (const p of posts) {
+            if (p.image && p.image.startsWith('http')) {
+                try {
+                    const imgRes = await fetch(p.image, { cache: 'force-cache' });
+                    if (imgRes.ok) {
+                        const buf = await imgRes.arrayBuffer();
+                        const bytes = new Uint8Array(buf);
+                        let binary = '';
+                        for (let b = 0; b < bytes.byteLength; b++) {
+                            binary += String.fromCharCode(bytes[b]);
+                        }
+                        p.image = 'data:image/jpeg;base64,' + btoa(binary);
+                    }
+                } catch (_) {}
+            }
+        }
+
+        await chrome.storage.local.set({
+            [cacheKey]: posts,
+            [cacheTimeKey]: Date.now(),
+            fxnTelegramNewsLatestPosts: posts
+        });
+        return { channel: cleanChannel, posts, cached: false, timestamp: Date.now() };
+    }
+
+    // If parsing returned empty, fallback to cached posts if any
+    const fallback = await chrome.storage.local.get([cacheKey, cacheTimeKey]);
+    if (fallback[cacheKey]) {
+        return { channel: cleanChannel, posts: fallback[cacheKey], cached: true, timestamp: fallback[cacheTimeKey] };
+    }
+
+    return { channel: cleanChannel, posts: [], cached: false, timestamp: Date.now() };
+}
+
+function parseTelegramChannelHtml(html, channel) {
+    const posts = [];
+    const messageBlocks = html.split(/<div class="tgme_widget_message\b/);
+    
+    for (let i = 1; i < messageBlocks.length; i++) {
+        const block = messageBlocks[i];
+        
+        const postIdMatch = block.match(/data-post="([^"]+)"/);
+        if (!postIdMatch) continue;
+        const postId = postIdMatch[1];
+        const numId = parseInt(postId.split('/')[1] || postId.replace(/^[^\d]+/, '') || '0', 10);
+        
+        const authorMatch = block.match(/<div class="tgme_widget_message_author[^"]*"[^>]*>[\s\S]*?<span[^>]*dir="auto">([\s\S]*?)<\/span>/);
+        const author = authorMatch ? cleanTgRawText(authorMatch[1]) : channel;
+        
+        const timeMatch = block.match(/<time\s+datetime="([^"]+)"[^>]*>([\s\S]*?)<\/time>/);
+        const rawDate = timeMatch ? timeMatch[1] : '';
+        const dateFormatted = timeMatch ? formatTgDate(rawDate) : '';
+        const postLink = `https://t.me/${postId}`;
+        
+        // 1. Text extraction
+        const textMatch = block.match(/<div class="tgme_widget_message_text[^"]*"[^>]*>([\s\S]*?)<\/div>/);
+        let textHtml = '';
+        let plainText = '';
+        if (textMatch) {
+            textHtml = sanitizeTelegramHtml(textMatch[1]);
+            plainText = cleanTgRawText(textMatch[1]);
+        }
+
+        // 2. Poll extraction
+        let isPoll = false;
+        const pollMatch = block.match(/<div class="tgme_widget_message_poll_question"[^>]*>([\s\S]*?)<\/div>/);
+        if (pollMatch) {
+            isPoll = true;
+            const question = cleanTgRawText(pollMatch[1]);
+            const options = [];
+            const optMatches = block.matchAll(/<div class="tgme_widget_message_poll_option_percent">([^<]+)<\/div>[\s\S]*?<div class="tgme_widget_message_poll_option_text">([\s\S]*?)<\/div>/g);
+            for (const opt of optMatches) {
+                options.push(`• ${opt[1].trim()} — ${cleanTgRawText(opt[2])}`);
+            }
+            const pollText = `📊 Опрос: ${question}\n${options.join('\n')}`;
+            if (!plainText) {
+                plainText = pollText;
+                textHtml = `<strong>📊 Опрос: ${question}</strong><ul style="margin: 8px 0 0 16px; padding: 0; line-height: 1.6;">${options.map(o => `<li>${o}</li>`).join('')}</ul>`;
+            }
+        }
+
+        // 3. Link preview extraction
+        let linkPreview = null;
+        const linkPreviewMatch = block.match(/<a class="tgme_widget_message_link_preview"[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/);
+        if (linkPreviewMatch) {
+            const lpUrl = linkPreviewMatch[1];
+            const lpBody = linkPreviewMatch[2];
+            const lpSite = (lpBody.match(/<div class="link_preview_site_name[^"]*"[^>]*>([\s\S]*?)<\/div>/) || [])[1];
+            const lpTitle = (lpBody.match(/<div class="link_preview_title[^"]*"[^>]*>([\s\S]*?)<\/div>/) || [])[1];
+            const lpDesc = (lpBody.match(/<div class="link_preview_description[^"]*"[^>]*>([\s\S]*?)<\/div>/) || [])[1];
+            const lpImg = (lpBody.match(/class="link_preview_image"[^>]*style="[^"]*background-image:url\('([^']+)'\)/) || [])[1];
+            
+            linkPreview = {
+                url: lpUrl,
+                siteName: cleanTgRawText(lpSite),
+                title: cleanTgRawText(lpTitle),
+                description: cleanTgRawText(lpDesc),
+                image: lpImg || ''
+            };
+            
+            if (!plainText) {
+                plainText = linkPreview.title ? `${linkPreview.title}\n\n${linkPreview.description}` : (linkPreview.description || linkPreview.siteName || '');
+                textHtml = `<strong><a href="${lpUrl}" target="_blank" rel="noopener noreferrer">${linkPreview.title || linkPreview.siteName || 'Статья'}</a></strong><p style="margin: 6px 0 0 0;">${linkPreview.description || ''}</p>`;
+            }
+        }
+        
+        let image = '';
+        const photoMatch = block.match(/class="tgme_widget_message_photo_wrap[^"]*"[^>]*style="[^"]*background-image:url\('([^']+)'\)/);
+        if (photoMatch) {
+            image = photoMatch[1];
+        } else if (linkPreview && linkPreview.image) {
+            image = linkPreview.image;
+        }
+
+        const isUnsupportedMedia = block.includes('message_media_not_supported');
+        
+        const viewsMatch = block.match(/<span class="tgme_widget_message_views">([^<]+)<\/span>/);
+        const views = viewsMatch ? viewsMatch[1].trim() : '';
+        
+        const reactions = [];
+        const reactionMatches = block.matchAll(/<span class="tgme_reaction">([\s\S]*?)<\/span>/g);
+        for (const rm of reactionMatches) {
+            const rBody = rm[1];
+            const emojiMatch = rBody.match(/<b>([^<]+)<\/b>/);
+            const countMatch = rBody.match(/<\/i>(\d+)/);
+            if (emojiMatch && countMatch) {
+                reactions.push({ emoji: emojiMatch[1], count: parseInt(countMatch[1], 10) || 0 });
+            }
+        }
+        
+        // Skip empty service/voice messages without text or images or article
+        if (!plainText && !image && !isUnsupportedMedia) continue;
+        
+        posts.push({
+            id: postId,
+            numId,
+            channel,
+            author,
+            rawDate,
+            dateFormatted,
+            postLink,
+            textHtml,
+            plainText,
+            image,
+            linkPreview,
+            isPoll,
+            isUnsupportedMedia,
+            views,
+            reactions
+        });
+    }
+    
+    // Sort strictly newest first by numeric ID
+    posts.sort((a, b) => (b.numId || 0) - (a.numId || 0));
+    return posts;
+}
+
+function cleanTgRawText(html) {
+    return (html || '')
+        .replace(/<br\s*\/?>/gi, '\n')
+        .replace(/<[^>]+>/g, '')
+        .replace(/&amp;/g, '&')
+        .replace(/&lt;/g, '<')
+        .replace(/&gt;/g, '>')
+        .replace(/&quot;/g, '"')
+        .replace(/&#33;/g, '!')
+        .replace(/&#39;/g, "'")
+        .replace(/&mdash;/g, '—')
+        .replace(/&ndash;/g, '–')
+        .replace(/&laquo;/g, '«')
+        .replace(/&raquo;/g, '»')
+        .trim();
+}
+
+function sanitizeTelegramHtml(html) {
+    return (html || '')
+        .replace(/<a\b[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/gi, '<a href="$1" target="_blank" rel="noopener noreferrer" class="fxn-tg-link">$2</a>')
+        .replace(/<tg-emoji[^>]*>([\s\S]*?)<\/tg-emoji>/gi, '$1')
+        .replace(/<i class="emoji"[^>]*><b>([\s\S]*?)<\/b><\/i>/gi, '$1')
+        .replace(/&#33;/g, '!')
+        .replace(/&#39;/g, "'")
+        .replace(/&quot;/g, '"');
+}
+
+function formatTgDate(isoStr) {
+    try {
+        const d = new Date(isoStr);
+        const months = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'];
+        const day = d.getDate();
+        const month = months[d.getMonth()];
+        const hours = String(d.getHours()).padStart(2, '0');
+        const mins = String(d.getMinutes()).padStart(2, '0');
+        return `${day} ${month}, ${hours}:${mins}`;
+    } catch {
+        return isoStr;
+    }
+}

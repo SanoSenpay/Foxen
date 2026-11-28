@@ -1,6 +1,6 @@
 {
-  "_updated": "2026-11-03T19:05:24.185Z",
-  "_count": 5,
+  "_updated": "2026-11-18T18:01:47.615Z",
+  "_count": 4,
   "version": 1,
   "registry": {
     "13781813": {
@@ -74,24 +74,6 @@
         "updated_at": "2026-09-03T18:52:57.152Z"
       },
       "username": "FoxenTeam"
-    },
-    "sanosenpai": {
-      "foxen_id": "FX-000000",
-      "is_premium": true,
-      "emoji": "https://cdn.foxen.site/preview/image/foxenlogo.png",
-      "effect": {
-        "id": "magneticSheen",
-        "colors": {
-          "gradient": [
-            "#f97316",
-            "#cd8857",
-            "#ffc9a2"
-          ],
-          "single": "#ff0f15"
-        },
-        "updated_at": "2026-09-03T18:52:57.152Z"
-      },
-      "username": "SanoSenpai"
     }
   },
   "users": {
@@ -166,24 +148,6 @@
         "updated_at": "2026-09-03T18:52:57.152Z"
       },
       "username": "FoxenTeam"
-    },
-    "sanosenpai": {
-      "foxen_id": "FX-000000",
-      "is_premium": true,
-      "emoji": "https://cdn.foxen.site/preview/image/foxenlogo.png",
-      "effect": {
-        "id": "magneticSheen",
-        "colors": {
-          "gradient": [
-            "#f97316",
-            "#cd8857",
-            "#ffc9a2"
-          ],
-          "single": "#ff0f15"
-        },
-        "updated_at": "2026-09-03T18:52:57.152Z"
-      },
-      "username": "SanoSenpai"
     }
   }
 }

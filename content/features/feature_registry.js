@@ -280,6 +280,14 @@ const FPT_FEATURE_REGISTRY = [
 
     // ───────────── Список лотов / профиль ─────────────
     {
+        id: 'lot_banners',
+        label: 'Баннеры предложений',
+        desc: 'Стилизованные графические баннеры на строках предложений в таблицах FunPay (с градиентным затемнением текста и поддержкой пресетов).',
+        group: 'Список лотов и профиль',
+        selector: '.fxn-lot-banner-layer',
+        preview: { kind: 'html', html: '<div class="fxn-lot-banner-preview-box" style="margin-top:0; height:36px; background:linear-gradient(90deg,#0a0e1c,#1f1a3a,#0a0e1c);"><div class="fxn-pv-content"><span>💜 【TG PREMIUM】</span><span style="color:#22c55e;font-weight:700;">313 ₽</span></div></div>' }
+    },
+    {
         id: 'lot_search_bar',
         label: 'Строка поиска по лотам',
         desc: 'Белое поле «Поиск по лотам…» над списком ваших лотов на странице предложений - фильтрует лоты без перезагрузки.',

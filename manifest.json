@@ -1,13 +1,10 @@
 {
-    "manifest_version": 2,
+    "manifest_version": 3,
     "name": "Foxen",
-    "version": "4.0.6",
+    "version": "4.0.9",
     "description": "Расширение нового поколения для FunPay, которое улучшает функционал сайта и добавляет новые возможности.",
     "homepage_url": "https://web.foxen.site/",
-    "developer": {
-        "name": "SanoSenpay",
-        "url": "https://github.com/SanoSenpay/Foxen"
-    },
+    "author": "SanoSenpay",
     "permissions": [
         "storage",
         "unlimitedStorage",
@@ -15,22 +12,21 @@
         "activeTab",
         "cookies",
         "alarms",
-        "notifications",
-        "https://api.foxen.site/*",
-        "https://ai.foxen.site/*",
-        "https://web.foxen.site/*",
-        "https://*.foxen.site/*",
+        "offscreen"
+    ],
+    "host_permissions": [
         "https://foxen.site/*",
+        "https://*.foxen.site/*",
         "https://funpay.com/*",
         "https://*.funpay.com/*",
         "https://sfunpay.com/*",
         "https://*.sfunpay.com/*",
+        "https://support.funpay.com/*",
         "https://cdn.jsdelivr.net/*",
         "https://raw.githubusercontent.com/*",
         "https://*.workers.dev/*",
         "https://fonts.googleapis.com/*",
         "https://fonts.gstatic.com/*",
-        "https://support.funpay.com/*",
         "https://api.telegram.org/*",
         "https://discord.com/*",
         "https://*.discord.com/*",
@@ -38,18 +34,20 @@
         "https://clients5.google.com/*",
         "https://translate.google.com/*",
         "https://api.mymemory.translated.net/*",
-        "https://*.firebaseio.com/*",
-        "https://firestore.googleapis.com/*",
-        "https://identitytoolkit.googleapis.com/*",
         "https://generativelanguage.googleapis.com/*",
         "https://api.openai.com/*",
-        "https://openrouter.ai/*"
+        "https://openrouter.ai/*",
+        "https://t.me/*",
+        "https://*.t.me/*",
+        "https://cdn4.telesco.pe/*",
+        "https://*.telesco.pe/*"
     ],
     "icons": {
         "128": "icons/icon128.png"
     },
     "background": {
-        "page": "background/background.html"
+        "service_worker": "background/background.js",
+        "type": "module"
     },
     "content_scripts": [
         {
@@ -68,12 +66,7 @@
                 "https://*.funpay.com/*",
                 "https://web.foxen.site/*",
                 "https://foxen.site/*",
-                "https://*.foxen.site/*",
-                "http://localhost/*",
-                "http://127.0.0.1/*",
-                "*://localhost/*",
-                "*://127.0.0.1/*",
-                "*://*.localhost/*"
+                "https://*.foxen.site/*"
             ],
             "exclude_matches": [
                 "https://support.funpay.com/*",
@@ -122,13 +115,15 @@
                 "content/ui/settings_loader.js",
                 "content/features/font_tools.js",
                 "content/features/accounts.js",
-                "content/features/firebase_client.js",
+                "content/features/subscription_client.js",
                 "content/features/ai_chat.js",
                 "content/features/auto_delivery.js",
                 "content/features/homepage_redesign.js",
+                "content/features/homepage_news.js",
                 "content/features/lot_cloning.js",
                 "content/features/market_analytics.js",
                 "content/features/lot_management.js",
+                "content/features/lot_banners.js",
                 "content/features/inline_price_editor.js",
                 "content/features/quick_lot_search.js",
                 "content/features/templates.js",
@@ -150,6 +145,7 @@
                 "content/features/lot_io.js",
                 "content/features/auto_review.js",
                 "content/features/ai_settings.js",
+                "content/features/ai_msg_config.js",
                 "content/features/fpt_identifier.js",
                 "content/features/needs_tab.js",
                 "content/features/slash_telegram_ui.js",
@@ -199,11 +195,11 @@
                 "content/features/export_studio.js",
                 "content/features/new_chat_starter.js",
                 "content/features/particle_fx.js",
-                "content/features/news_tab.js",
                 "content/features/nickname_fx_renderer.js",
                 "content/features/review_screenshot.js",
                 "content/features/custom_screenshot.js",
                 "content/features/quick_pinned_pages.js",
+                "content/features/telegram_invite.js",
                 "content/error_page_reload.js"
             ],
             "css": [
@@ -218,32 +214,42 @@
         }
     ],
     "web_accessible_resources": [
-        "sounds/*.mp3",
-        "background/remake.html",
-        "background/remake.js",
-        "icons/*.png",
-        "icons/magic.png",
-        "icons/icon128.png",
-        "fonts/*.woff2",
-        "content/banners-catalog.json",
-        "content/news.json"
+        {
+            "resources": [
+                "sounds/*.mp3",
+                "background/remake.html",
+                "background/remake.js",
+                "icons/*.png",
+                "icons/magic.png",
+                "icons/icon128.png",
+                "fonts/*.woff2",
+                "content/banners/*.jpg",
+                "content/banners/*.png",
+                "content/banners-catalog.json",
+                "content/news.json"
+            ],
+            "matches": [
+                "https://funpay.com/*",
+                "https://*.funpay.com/*",
+                "https://sfunpay.com/*",
+                "https://*.sfunpay.com/*",
+                "https://support.funpay.com/*",
+                "https://web.foxen.site/*",
+                "https://foxen.site/*",
+                "https://*.foxen.site/*"
+            ]
+        }
     ],
-    "browser_action": {
+    "action": {
         "default_popup": "popup/popup.html",
         "default_title": "Foxen"
     },
-    "browser_specific_settings": {
-        "gecko": {
-            "id": "funpay-tools-firefox@sanosenpay",
-            "strict_min_version": "140.0",
-            "data_collection_permissions": {
-                "required": [
-                    "none"
-                ],
-                "optional": [
-                    "technicalAndInteraction"
-                ]
-            }
+    "commands": {
+        "trigger-custom-screenshot": {
+            "suggested_key": {
+                "default": "Alt+Shift+S"
+            },
+            "description": "Сделать кастомный скриншот Foxen"
         }
     }
 }

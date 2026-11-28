@@ -1237,5 +1237,42 @@
             }
         });
     }
-})();
+// Мост для расширения Foxen: чтение заявок и проксирование запросов прямо из контекста вкладки support.funpay.com
+    if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.onMessage) {
+        chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
+            if (request.action === 'foxenGetSupportTickets') {
+                try {
+                    // Если вкладка сейчас на /tickets или на странице уже есть элементы заявок:
+                    if (document.querySelector('.ticket-item, a[href*="/tickets/"]')) {
+                        sendResponse({ success: true, html: document.documentElement.outerHTML, fromDom: true });
+                        return true;
+                    }
+                    // Иначе запрашиваем список напрямую в origin support.funpay.com
+                    fetch('https://support.funpay.com/tickets?status=all&order=last_answered', { credentials: 'include' })
+                        .then(r => r.text())
+                        .then(html => sendResponse({ success: true, html }))
+                        .catch(err => sendResponse({ success: false, error: err.message }));
+                    return true;
+                } catch (err) {
+                    sendResponse({ success: false, error: err.message });
+                    return true;
+                }
+            }
 
+            if (request.action === 'foxenProxySupportFetch') {
+                fetch(request.url, {
+                    method: request.options?.method || 'GET',
+                    headers: request.options?.headers || {},
+                    body: request.options?.body,
+                    credentials: 'include'
+                })
+                    .then(async r => {
+                        const text = await r.text();
+                        sendResponse({ success: true, ok: r.ok, status: r.status, url: r.url, text });
+                    })
+                    .catch(err => sendResponse({ success: false, error: err.message }));
+                return true;
+            }
+        });
+    }
+})();

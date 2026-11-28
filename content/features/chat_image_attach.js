@@ -276,10 +276,14 @@
             <button type="button" data-act="edit"><span class="material-symbols-rounded">edit</span>Редактировать</button>
             <button type="button" data-act="replace"><span class="material-symbols-rounded">find_replace</span>Заменить</button>`;
         document.body.appendChild(m);
+        m.style.zIndex = '20000050';
         applyThemeSurface(m);
         const r = anchor.getBoundingClientRect();
-        m.style.left = Math.min(r.left, window.innerWidth - 190) + 'px';
-        m.style.top = (r.bottom + 4) + 'px';
+        let left = r.right - 180;
+        if (left < 10) left = Math.max(10, r.left);
+        if (left + 190 > window.innerWidth) left = window.innerWidth - 190;
+        m.style.left = left + 'px';
+        m.style.top = (r.bottom + 6) + 'px';
         m.addEventListener('click', (e) => {
             const b = e.target.closest('[data-act]'); if (!b) return;
             const act = b.getAttribute('data-act');
@@ -899,7 +903,7 @@
         if (!document.querySelector('.chat-form-input')) return;
         if (document.querySelector('.fxn-attach-btn')) return;
         const nativeAttach = document.querySelector(
-            '.chat-form .chat-btn-image:not(.fxn-tpl-popover-btn):not(.fxn-attach-btn)'
+            '.chat-form .chat-form-attach:not(.fxn-chat-translate-cell):not(.fxn-ai-toggle-cell):not(.fxn-tpl-popover-cell) .chat-btn-image:not(.fxn-attach-btn):not(.fxn-chat-translate-btn):not(.fxn-ai-toggle-btn):not(#aiModeToggleBtn):not(.fxn-tpl-popover-btn)'
         );
         if (!nativeAttach) return;
 
@@ -916,7 +920,7 @@
 
     function syncNativeVisibility() {
         const our = document.querySelector('.fxn-attach-btn');
-        const native = document.querySelector('.chat-form .chat-btn-image:not(.fxn-attach-btn):not(.fxn-tpl-popover-btn)');
+        const native = document.querySelector('.chat-form .chat-form-attach:not(.fxn-chat-translate-cell):not(.fxn-ai-toggle-cell):not(.fxn-tpl-popover-cell) .chat-btn-image:not(.fxn-attach-btn):not(.fxn-chat-translate-btn):not(.fxn-ai-toggle-btn):not(#aiModeToggleBtn):not(.fxn-tpl-popover-btn)');
         if (!native) return;
         const ourHidden = our ? getComputedStyle(our).display === 'none' : true;
         native.classList.toggle('fxn-native-attach-hidden', !ourHidden);

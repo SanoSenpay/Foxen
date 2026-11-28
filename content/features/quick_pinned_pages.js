@@ -114,8 +114,8 @@
             {
                 id: 'orders_buyer',
                 title: 'Мои покупки',
-                desc: '/orders/buyer',
-                url: '/orders/buyer',
+                desc: '/orders/',
+                url: '/orders/',
                 icon: 'buyer',
                 gradient: 'linear-gradient(135deg, #f59e0b, #d97706)',
                 pinned: true,
@@ -124,8 +124,8 @@
             {
                 id: 'finance',
                 title: 'Финансы и баланс',
-                desc: '/account/finance',
-                url: '/account/finance',
+                desc: '/account/balance',
+                url: '/account/balance',
                 icon: 'finance',
                 gradient: 'linear-gradient(135deg, #06b6d4, #0891b2)',
                 pinned: true,
@@ -259,7 +259,44 @@
                 }
                 storage.get([STORAGE_PAGES_KEY, STORAGE_CATALOG_KEY, STORAGE_CATALOG_TIME, STORAGE_HOTKEY_KEY], (res) => {
                     if (res && Array.isArray(res[STORAGE_PAGES_KEY]) && res[STORAGE_PAGES_KEY].length > 0) {
-                        this.pages = res[STORAGE_PAGES_KEY];
+                        let hasMigrated = false;
+                        this.pages = res[STORAGE_PAGES_KEY].map(page => {
+                            const updated = { ...page };
+                            if (updated.id === 'orders_buyer' || updated.url === '/orders/buyer' || updated.url === 'https://funpay.com/orders/buyer' || updated.desc === '/orders/buyer') {
+                                if (updated.url !== '/orders/') {
+                                    updated.url = '/orders/';
+                                    hasMigrated = true;
+                                }
+                                if (updated.desc === '/orders/buyer' || !updated.desc) {
+                                    updated.desc = '/orders/';
+                                    hasMigrated = true;
+                                }
+                            }
+                            if (updated.id === 'finance' || updated.url === '/account/finance' || updated.url === 'https://funpay.com/account/finance' || updated.desc === '/account/finance') {
+                                if (updated.url !== '/account/balance') {
+                                    updated.url = '/account/balance';
+                                    hasMigrated = true;
+                                }
+                                if (updated.desc === '/account/finance' || !updated.desc) {
+                                    updated.desc = '/account/balance';
+                                    hasMigrated = true;
+                                }
+                            }
+                            if (updated.id === 'orders_trade') {
+                                if (updated.url !== '/orders/trade') {
+                                    updated.url = '/orders/trade';
+                                    hasMigrated = true;
+                                }
+                                if (updated.desc === '/orders' || !updated.desc) {
+                                    updated.desc = '/orders/trade';
+                                    hasMigrated = true;
+                                }
+                            }
+                            return updated;
+                        });
+                        if (hasMigrated) {
+                            this.savePages();
+                        }
                     } else {
                         this.pages = getDefaultPages();
                         this.savePages();
@@ -1019,21 +1056,7 @@
                     html += `</div>`;
                 }
 
-                // Section 2: Quick suggestions
-                const suggestions = getSuggestedPresets().filter(sp => !this.isUrlPinned(sp.url));
-                if (suggestions.length > 0) {
-                    html += `
-                        <div class="fxn-qp-section-heading">
-                            <span>⚡ БЫСТРЫЕ РАЗДЕЛЫ FUNPAY</span>
-                        </div>
-                        <div class="fxn-qp-items-group">
-                    `;
-                    suggestions.forEach(item => {
-                        html += this.renderItemHTML(item, globalIndex);
-                        globalIndex++;
-                    });
-                    html += `</div>`;
-                }
+
             } else {
                 // Search Results
                 html += `

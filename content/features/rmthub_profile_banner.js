@@ -115,7 +115,7 @@
 
         const btn = document.createElement('button');
         btn.className = 'fxn-rmth-btn';
-        btn.innerHTML = `<span>📊</span> Статистика RMT Hub`;
+        btn.innerHTML = `Статистика RMT Hub`;
         
         const content = document.createElement('div');
         content.className = 'fxn-rmth-content';
@@ -131,8 +131,8 @@
                 isExpanded = !isExpanded;
                 content.classList.toggle('active', isExpanded);
                 btn.innerHTML = isExpanded 
-                    ? `<span>📊</span> Скрыть статистику RMT Hub`
-                    : `<span>📊</span> Статистика RMT Hub`;
+                    ? `Скрыть статистику RMT Hub`
+                    : `Статистика RMT Hub`;
                 return;
             }
             
@@ -148,17 +148,17 @@
                 });
 
                 if (!result || !result.ok || result.notFound) {
-                    btn.innerHTML = `<span>📊</span> Статистика RMT Hub`;
+                    btn.innerHTML = `Статистика RMT Hub`;
                     content.innerHTML = `<div class="fxn-rmth-error">Пользователь «${esc(username)}» не найден на RMT Hub.</div>`;
                     loaded = false;
                     return;
                 }
 
                 loaded = true;
-                btn.innerHTML = `<span>📊</span> Скрыть статистику RMT Hub`;
+                btn.innerHTML = `Скрыть статистику RMT Hub`;
                 renderContent(content, result.data);
             } catch (err) {
-                btn.innerHTML = `<span>📊</span> Статистика RMT Hub`;
+                btn.innerHTML = `Статистика RMT Hub`;
                 content.innerHTML = `<div class="fxn-rmth-error">Ошибка связи с RMT Hub.</div>`;
                 loaded = false;
             }

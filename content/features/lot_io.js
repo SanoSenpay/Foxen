@@ -89,28 +89,7 @@ function initializeLotIO() {
             updateImportProgressUI(request.data);
             return;
         }
-        if (request.action === 'foxenProxyFetch') {
-            (async () => {
-                try {
-                    const init = {
-                        method: request.options?.method || 'GET',
-                        credentials: 'include'
-                    };
-                    if (request.options?.headers) {
-                        init.headers = request.options.headers;
-                    }
-                    if (request.options?.body) {
-                        init.body = request.options.body;
-                    }
-                    const res = await fetch(request.url, init);
-                    const text = await res.text();
-                    sendResponse({ success: true, status: res.status, text, ok: res.ok });
-                } catch (err) {
-                    sendResponse({ success: false, error: err.message });
-                }
-            })();
-            return true;
-        }
+
     });
 
     // Восстанавливаем окно прогресса, если процесс импорта уже выполняется в фоне

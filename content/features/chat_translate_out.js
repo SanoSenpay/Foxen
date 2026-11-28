@@ -262,20 +262,20 @@
         cell.appendChild(btn);
 
         // Порядок кнопок: Скрепка -> AI Режим -> Переводчик -> Отправить
-        const aiCell = form.querySelector('.fxn-ai-toggle-cell') || document.getElementById('aiModeToggleBtn');
-        const attachWrap = form.querySelector('.chat-form-attach:not(.fxn-chat-translate-cell):not(.fxn-ai-toggle-cell)');
+        const formContainer = form.closest('.chat-form') || form;
+        const aiCell = formContainer.querySelector('.fxn-ai-toggle-cell') || document.getElementById('aiModeToggleBtn')?.closest('.chat-form-attach, .fxn-ai-toggle-cell');
+        const attachWrap = formContainer.querySelector('.chat-form-attach:not(.fxn-chat-translate-cell):not(.fxn-ai-toggle-cell):not(.fxn-tpl-popover-cell)');
+        const sendBtn = formContainer.querySelector('.chat-form-btn');
 
         if (aiCell && aiCell.parentNode) {
             aiCell.parentNode.insertBefore(cell, aiCell.nextSibling);
         } else if (attachWrap && attachWrap.parentNode) {
             attachWrap.parentNode.insertBefore(cell, attachWrap.nextSibling);
+        } else if (sendBtn && sendBtn.parentNode) {
+            sendBtn.parentNode.insertBefore(cell, sendBtn);
         } else {
-            const sendBtn = form.querySelector('.chat-form-btn');
-            if (sendBtn && sendBtn.parentNode) {
-                sendBtn.parentNode.insertBefore(cell, sendBtn);
-            } else {
-                form.appendChild(cell);
-            }
+            const f = formContainer.querySelector('form') || formContainer;
+            f.appendChild(cell);
         }
     }
 

@@ -1106,39 +1106,6 @@
 
     const FOXEN_API_URL = 'https://api.foxen.site';
 
-    async function proxiedSupabaseFetch(url, options = {}) {
-        const fetchOptions = {
-            credentials: 'omit',
-            ...options,
-            headers: {
-                ...(options.headers || {})
-            }
-        };
-
-        const doFetch = (targetUrl) => new Promise((resolve) => {
-            if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.sendMessage) {
-                chrome.runtime.sendMessage({ action: 'fxnFetchProxy', url: targetUrl, options: fetchOptions }, (res) => {
-                    if (chrome.runtime.lastError || !res) {
-                        fetch(targetUrl, fetchOptions).then(resolve).catch(() => resolve({ ok: false }));
-                        return;
-                    }
-                    if (res && res.ok && res.text) {
-                        try {
-                            const data = JSON.parse(res.text);
-                            resolve({ ok: true, json: async () => data });
-                            return;
-                        } catch(e) {}
-                    }
-                    fetch(targetUrl, fetchOptions).then(resolve).catch(() => resolve({ ok: false }));
-                });
-            } else {
-                fetch(targetUrl, fetchOptions).then(resolve).catch(() => resolve({ ok: false }));
-            }
-        });
-
-        return await doFetch(url);
-    }
-
     // --- Batch User Effects Fetching & Cache ---
     let pendingLookupTimer = null;
     const pendingUsernames = new Set();
@@ -1312,7 +1279,7 @@
             '.user-link-name',
             '.tc-user .media-user-name',
             '.order-desc .media-user-name',
-            'a[href*="/users/"]:not(.avatar):not(.media-user):not([class*="avatar"])',
+            'a[href*="/users/"]:not(.avatar):not(.media-user):not([class*="avatar"]):not(.fxn-dash-pill-btn):not(.fxn-dash-profile-link):not([data-no-nickname-fx]):not([data-no-fx])',
             '.fxn-spm-username',
             '#fxnSpmUsername'
         ];
@@ -1345,6 +1312,15 @@
                 return;
             }
 
+            // Исключаем кнопки панели действий, ссылки профиля и элементы с data-no-nickname-fx
+            if (rawEl.hasAttribute('data-no-nickname-fx') || rawEl.closest('[data-no-nickname-fx="true"]') ||
+                rawEl.hasAttribute('data-no-fx') || rawEl.closest('[data-no-fx="true"]')) {
+                return;
+            }
+            if (rawEl.closest('.fxn-dash-nav-pills, .fxn-dash-pill-btn, .fxn-dash-profile-link, .fxn-dash-stats-grid') && !rawEl.classList.contains('fxn-dash-name')) {
+                return;
+            }
+
             // Prevent decorating if already currently decorated with an active canvas
             if (rawEl.querySelector('.fxn-nick-overlay-canvas')) {
                 rawEl.dataset.fxnChecked = '1';
@@ -1361,6 +1337,11 @@
             const profileIdMatch = window.location.pathname.match(/\/users\/(\d+)/);
             const currentUrlProfileId = profileIdMatch ? profileIdMatch[1] : null;
 
+            if (rawEl.tagName === 'A' && !rawEl.classList.contains('fxn-dash-name') && !rawEl.classList.contains('user-link-name')) {
+                if (/\b(лоты|профиль|настройки|заказы|вывод|история|сообщения|диалоги|купить|продать|добавить)\b/i.test(text)) {
+                    return;
+                }
+            }
             const userLink = rawEl.tagName === 'A' ? rawEl : rawEl.closest('a[href*="/users/"]');
             const userHrefMatch = userLink ? userLink.getAttribute('href')?.match(/\/users\/(\d+)/) : null;
             const elUserId = userHrefMatch ? userHrefMatch[1] : null;

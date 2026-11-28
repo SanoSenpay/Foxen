@@ -271,56 +271,53 @@ async function renderAccountsList() {
     maybeAutoRefreshAccounts();
 }
 
-// Автообновление аватар/баланс/непрочитанных не чаще раза в 55 минут.
+// Автообновление данных активного аккаунта (аватар/баланс) прямо из DOM страницы.
+// Безопасно: 0 сетевых запросов, 0 подмен cookie, 0 риска разлогина.
 let _fxnAccAutoRefreshing = false;
 async function maybeAutoRefreshAccounts() {
     if (_fxnAccAutoRefreshing) return;
-    const STALE = 55 * 60 * 1000;
-    const now = Date.now();
-    const needsUpdate = foxenAccounts.some(a => a.key && (!a._snapTs || (now - a._snapTs) > STALE || !a.avatar || !a.balance));
-    if (!needsUpdate) return;
+    const currentUsernameEl = document.querySelector('.user-link-name');
+    const currentUsername = currentUsernameEl ? currentUsernameEl.textContent.trim() : null;
+    if (!currentUsername) return;
+
     _fxnAccAutoRefreshing = true;
     try {
         let changed = false;
         for (const account of foxenAccounts) {
-            if (!account.key) continue;
-            if (account._snapTs && account.avatar && account.balance && (now - account._snapTs) <= STALE) continue;
-            const snap = await fxnFetchAccountSnapshot(account.key);
-            if (snap) {
-                let av = snap.avatar || snap.avatarUrl || account.avatar || '';
-                if (av && av.startsWith('/')) av = 'https://funpay.com' + av;
-                account.avatar = av;
-                account.balance = snap.balance || account.balance || '';
-                account.unread = typeof snap.unread === 'number' ? snap.unread : (account.unread || 0);
+            if (account.name === currentUsername) {
+                const livePhotoEl = document.querySelector('.user-link-photo, .avatar-photo');
+                if (livePhotoEl) {
+                    const style = livePhotoEl.getAttribute('style') || livePhotoEl.style.backgroundImage || '';
+                    const m = style.match(/url\(['"]?(https?:\/\/[^'"\)]+|\/[^'"\)]+)['"]?\)/i);
+                    if (m && m[1]) {
+                        const av = m[1].startsWith('/') ? 'https://funpay.com' + m[1] : m[1];
+                        if (account.avatar !== av) { account.avatar = av; changed = true; }
+                    } else {
+                        const img = livePhotoEl.querySelector('img');
+                        if (img && img.src && account.avatar !== img.src) { account.avatar = img.src; changed = true; }
+                    }
+                }
+                const liveBalEl = document.querySelector('.badge-balance, .user-link-balance');
+                if (liveBalEl) {
+                    const b = liveBalEl.textContent.replace(/\s+/g, ' ').trim();
+                    if (b && account.balance !== b) { account.balance = b; changed = true; }
+                }
                 account._snapTs = Date.now();
-                changed = true;
             }
         }
-        if (changed) await (typeof browser !== 'undefined' ? browser : chrome).storage.local.set({ foxenAccounts });
-        if (changed) renderAccountsList();
+        if (changed) {
+            await (typeof browser !== 'undefined' ? browser : chrome).storage.local.set({ foxenAccounts });
+        }
     } finally {
         _fxnAccAutoRefreshing = false;
     }
 }
 
-// Кнопка ручного обновления данных всех аккаунтов (аватар/баланс/непрочитанные).
+// Кнопка ручного обновления: синхронизирует активный аккаунт из живого DOM
 async function fxnRefreshAllAccounts() {
-    showNotification('Обновляю данные аккаунтов…');
-    for (const account of foxenAccounts) {
-        if (!account.key) continue;
-        const snap = await fxnFetchAccountSnapshot(account.key);
-        if (snap) {
-            let av = snap.avatar || snap.avatarUrl || account.avatar || '';
-            if (av && av.startsWith('/')) av = 'https://funpay.com' + av;
-            account.avatar = av;
-            account.balance = snap.balance || account.balance || '';
-            account.unread = typeof snap.unread === 'number' ? snap.unread : (account.unread || 0);
-            account._snapTs = Date.now();
-        }
-    }
-    await (typeof browser !== 'undefined' ? browser : chrome).storage.local.set({ foxenAccounts });
+    await maybeAutoRefreshAccounts();
     renderAccountsList();
-    showNotification('Данные аккаунтов обновлены.');
+    showNotification('Данные активного аккаунта обновлены.');
 }
 
 function setupAccountManagementHandlers() {

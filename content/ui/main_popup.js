@@ -216,6 +216,7 @@ function createMainPopup() {
                                 <div class="nav-chevron"></div>
                             </div>
                             <div class="nav-sub">
+                                <div class="nav-subitem" data-target="profile"><span class="dot"></span>Мой профиль & Баннеры</div>
                                 <div class="nav-subitem" data-target="ai_msg_config"><span class="dot"></span>ИИ Настройка сообщений <span style="font-size:9.5px;font-weight:700;padding:1px 6px;border-radius:4px;background:rgba(255,255,255,0.08);color:#ffffff;border:1px solid rgba(255,255,255,0.18);margin-left:auto;letter-spacing:0.04em;">DEV</span></div>
                                 <div class="nav-subitem active" data-target="general"><span class="dot"></span>Общие настройки</div>
                                 <div class="nav-subitem" data-target="accounts"><span class="dot"></span>Мульти-аккаунты</div>
@@ -232,6 +233,7 @@ function createMainPopup() {
                                 <div class="nav-chevron"></div>
                             </div>
                             <div class="nav-sub">
+                                <div class="nav-subitem" data-target="profile"><span class="dot"></span>Баннеры предложений <span style="font-size:9.5px;font-weight:700;padding:1px 6px;border-radius:4px;background:rgba(255,126,54,0.15);color:#ff7e36;border:1px solid rgba(255,126,54,0.3);margin-left:auto;">74</span></div>
                                 <div class="nav-subitem" data-target="lot_io"><span class="dot"></span>Управление лотами</div>
                                 <div class="nav-subitem" data-target="autobump"><span class="dot"></span>Авто-поднятие</div>
                                 <div class="nav-subitem" data-target="auto_delivery"><span class="dot"></span>Авто-выдача</div>
@@ -313,7 +315,7 @@ function createMainPopup() {
 
                     <!-- Account status in footer -->
                     <div class="account">
-                        <div class="account-row" id="fxnSidebarAccountWidget" title="Нажмите для просмотра полного профиля">
+                        <div class="account-row" id="fxnSidebarAccountWidget" title="Нажмите для перехода в профиль и выбор баннеров лотов">
                             <div class="avatar"><img src="${logoUrl}" alt="Avatar" id="fxnSidebarAvatar"></div>
                             <div class="account-text">
                                 <div class="name"><span id="fxnSidebarUsername">Foxen User</span> <span class="account-tag" id="fxnSidebarTag">PREMIUM</span></div>
@@ -322,134 +324,270 @@ function createMainPopup() {
                             <div class="chevron"></div>
                         </div>
                     </div>
-
-                    <!-- Sidebar Profile Modal (Strictly contained within sidebar) -->
-                    <div class="fxn-sidebar-profile-modal" id="fxnSidebarProfileModal" aria-hidden="true">
-                        <div class="fxn-spm-header">
-                            <button type="button" class="fxn-spm-icon-btn" id="fxnSpmBackBtn" title="Назад (Esc)">
-                                <span class="material-symbols-rounded">arrow_back</span>
-                            </button>
-                            <span class="fxn-spm-title">Профиль</span>
-                            <button type="button" class="fxn-spm-icon-btn" id="fxnSpmRefreshBtn" title="Обновить данные из БД">
-                                <span class="material-symbols-rounded">refresh</span>
-                            </button>
-                        </div>
-
-                        <div class="fxn-spm-scroll">
-                            <!-- Hero User Card -->
-                            <div class="fxn-spm-card fxn-spm-hero-card">
-                                <div class="fxn-spm-avatar-wrap">
-                                    <img src="${logoUrl}" alt="Avatar" id="fxnSpmAvatar" class="fxn-spm-avatar">
-                                    <span class="fxn-spm-online-dot" id="fxnSpmOnlineDot" title="Онлайн"></span>
-                                </div>
-                                <div class="fxn-spm-hero-info">
-                                    <div class="fxn-spm-username-row">
-                                        <span class="fxn-spm-username" id="fxnSpmUsername">Foxen User</span>
-                                    </div>
-                                    <div class="fxn-spm-id-row">
-                                        <span class="fxn-spm-mono-tag" id="fxnSpmFoxenId">FX-000000</span>
-                                        <button type="button" class="fxn-spm-copy-btn" id="fxnSpmCopyIdBtn" title="Скопировать Foxen ID">
-                                            <span class="material-symbols-rounded">content_copy</span>
-                                        </button>
-                                    </div>
-                                    <div class="fxn-spm-fpid-row">
-                                        <a href="#" target="_blank" class="fxn-spm-link" id="fxnSpmFpUserLink">
-                                            <span>FunPay ID: <b id="fxnSpmFpUserId">—</b></span>
-                                            <span class="material-symbols-rounded">open_in_new</span>
-                                        </a>
-                                    </div>
-                                </div>
-                            </div>
-
-                            <!-- Subscription Card -->
-                            <div class="fxn-spm-card">
-                                <div class="fxn-spm-card-header">
-                                    <div class="fxn-spm-card-title">
-                                        <span class="material-symbols-rounded">military_tech</span>
-                                        <span>Подписка Foxen</span>
-                                    </div>
-                                </div>
-                                <div class="fxn-spm-meta-list">
-                                    <div class="fxn-spm-meta-row">
-                                        <span class="fxn-spm-label">Тариф</span>
-                                        <span class="fxn-spm-val fxn-spm-plan-smallcaps" id="fxnSpmSubPlan">PREMIUM</span>
-                                    </div>
-                                    <div class="fxn-spm-meta-row">
-                                        <span class="fxn-spm-label">Статус</span>
-                                        <span class="fxn-spm-val fxn-spm-status-wrap">
-                                            <span class="fxn-spm-status-dot active" id="fxnSpmStatusDot"></span>
-                                            <span id="fxnSpmSubStatus">Активна</span>
-                                        </span>
-                                    </div>
-                                    <div class="fxn-spm-meta-row">
-                                        <span class="fxn-spm-label">Действует до</span>
-                                        <span class="fxn-spm-val" id="fxnSpmSubExpiry">Бессрочно</span>
-                                    </div>
-                                </div>
-                            </div>
-
-                            <!-- Ecosystem & Integrations Card -->
-                            <div class="fxn-spm-card">
-                                <div class="fxn-spm-card-header">
-                                    <div class="fxn-spm-card-title">
-                                        <span class="material-symbols-rounded">hub</span>
-                                        <span>Экосистема</span>
-                                    </div>
-                                </div>
-                                <div class="fxn-spm-meta-list">
-                                    <div class="fxn-spm-meta-row">
-                                        <span class="fxn-spm-label">Telegram</span>
-                                        <span class="fxn-spm-val" id="fxnSpmTgUser">Не привязан</span>
-                                    </div>
-                                    <div class="fxn-spm-meta-row">
-                                        <span class="fxn-spm-label">Верификация</span>
-                                        <span class="fxn-spm-val" id="fxnSpmVerifiedText">Базовая</span>
-                                    </div>
-                                    <div class="fxn-spm-meta-row fxn-spm-clickable-row" id="fxnSpmEffectRow" title="Нажмите, чтобы настроить эффекты в меню">
-                                        <span class="fxn-spm-label">Эффект ника</span>
-                                        <span class="fxn-spm-val" id="fxnSpmEffectVal">Стандарт</span>
-                                    </div>
-                                    <div class="fxn-spm-meta-row">
-                                        <span class="fxn-spm-label">Регистрация</span>
-                                        <span class="fxn-spm-val" id="fxnSpmCreatedAt">—</span>
-                                    </div>
-                                </div>
-                            </div>
-
-                            <!-- FunPay Stats Card -->
-                            <div class="fxn-spm-card" id="fxnSpmStatsCard">
-                                <div class="fxn-spm-card-header">
-                                    <div class="fxn-spm-card-title">
-                                        <span class="material-symbols-rounded">analytics</span>
-                                        <span>FunPay статистика</span>
-                                    </div>
-                                    <button type="button" class="fxn-spm-icon-btn" id="fxnSpmStatsBtn" title="Открыть профиль на FunPay">
-                                        <span class="material-symbols-rounded">open_in_new</span>
-                                    </button>
-                                </div>
-                                <div class="fxn-spm-grid-stats">
-                                    <div class="fxn-spm-stat-box" id="fxnSpmRatingBox" title="Рейтинг продавца на FunPay (нажмите для перехода)">
-                                        <div class="fxn-spm-stat-val">
-                                            <span class="fxn-spm-star">★</span>
-                                            <span id="fxnSpmRatingVal">5.0</span>
-                                        </div>
-                                        <div class="fxn-spm-stat-lbl">Рейтинг</div>
-                                    </div>
-                                    <div class="fxn-spm-stat-box" id="fxnSpmReviewsBox" title="Отзывы покупателей на FunPay (нажмите для перехода)">
-                                        <div class="fxn-spm-stat-val">
-                                            <span class="material-symbols-rounded fxn-spm-reviews-icon">rate_review</span>
-                                            <span id="fxnSpmReviewsVal">—</span>
-                                        </div>
-                                        <div class="fxn-spm-stat-lbl">Отзывы</div>
-                                    </div>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
                 </nav>
 
                 <!-- ================= CONTENT PANELS ================= -->
                 <div class="content fxn-content-area" id="fxn-content-area">
+
+                    <!-- PANEL: МОЙ ПРОФИЛЬ & БАННЕРЫ ЛОТОВ (PROFILE) -->
+                    <section class="panel foxen-page-content" id="profile" data-page="profile">
+                        <div class="panel-body">
+                            <div class="panel-header">
+                                <div class="panel-icon"><span class="material-symbols-rounded">account_circle</span></div>
+                                <div>
+                                    <div class="crumb">Foxen &amp; Профиль</div>
+                                    <h1>Мой профиль &amp; Баннеры лотов</h1>
+                                    <p>Информация об аккаунте, статус подписки и выборка графического баннера для ваших предложений</p>
+                                </div>
+                                <div class="header-actions" style="margin-left:auto; display:flex; gap:10px; align-items:center;">
+                                    <button type="button" class="btn btn-ghost btn-sm" id="fxnProfileRefreshBtn" title="Обновить профиль из базы данных">
+                                        <span class="material-symbols-rounded">refresh</span>
+                                        <span>Обновить</span>
+                                    </button>
+                                </div>
+                            </div>
+
+                            <!-- Profile & Subscription Grid (Full width) -->
+                            <div class="fxn-profile-grid">
+                                <!-- User Account Card -->
+                                <div class="fxn-profile-card">
+                                    <div class="fxn-profile-card-header">
+                                        <div class="fxn-profile-card-title">
+                                            <span class="material-symbols-rounded">badge</span>
+                                            <span>Аккаунт FunPay</span>
+                                        </div>
+                                    </div>
+                                    <div class="fxn-profile-user-hero">
+                                        <div class="fxn-profile-avatar-wrap">
+                                            <img src="${logoUrl}" alt="Avatar" id="fxnProfileAvatar" class="fxn-profile-avatar">
+                                            <span class="fxn-profile-online-dot" id="fxnProfileOnlineDot" title="Онлайн"></span>
+                                        </div>
+                                        <div class="fxn-profile-hero-meta">
+                                            <div class="fxn-profile-username-wrap">
+                                                <span class="fxn-profile-username fxn-spm-username" id="fxnProfileUsername">Foxen User</span>
+                                            </div>
+                                            <div class="fxn-profile-tags-wrap">
+                                                <div class="fxn-profile-id-box" id="fxnProfileCopyIdBtn" title="Нажмите, чтобы скопировать Foxen ID">
+                                                    <span class="material-symbols-rounded" style="font-size:15px; opacity:0.8;">fingerprint</span>
+                                                    <span class="fxn-profile-mono" id="fxnProfileFoxenId">FX-000000</span>
+                                                    <span class="material-symbols-rounded copy-icon" style="font-size:14px; margin-left:4px;">content_copy</span>
+                                                </div>
+                                                <a href="#" target="_blank" class="fxn-profile-fpid-link" id="fxnProfileFpUserLink" title="Открыть профиль на FunPay">
+                                                    <span class="material-symbols-rounded" style="font-size:15px; opacity:0.8;">person</span>
+                                                    <span>FunPay ID: <b id="fxnProfileFpUserId">—</b></span>
+                                                    <span class="material-symbols-rounded" style="font-size:13px;">open_in_new</span>
+                                                </a>
+                                            </div>
+                                        </div>
+                                    </div>
+
+                                    <!-- FunPay Stats Row -->
+                                    <div class="fxn-profile-stats-row">
+                                        <div class="fxn-pstat-item" id="fxnProfileRatingBox" title="Рейтинг продавца (нажмите для просмотра отзывов)">
+                                            <div class="fxn-pstat-val"><span class="star">★</span> <span id="fxnProfileRatingVal">5.0</span></div>
+                                            <div class="fxn-pstat-lbl">Рейтинг</div>
+                                        </div>
+                                        <div class="fxn-pstat-item" id="fxnProfileReviewsBox" title="Отзывы покупателей на FunPay">
+                                            <div class="fxn-pstat-val"><span class="material-symbols-rounded" style="font-size:17px; color:#60a5fa;">rate_review</span> <span id="fxnProfileReviewsVal">—</span></div>
+                                            <div class="fxn-pstat-lbl">Отзывы</div>
+                                        </div>
+                                        <div class="fxn-pstat-item" id="fxnProfileLotsBox" title="Предложений на продаже">
+                                            <div class="fxn-pstat-val"><span class="material-symbols-rounded" style="font-size:17px; color:#34d399;">shopping_bag</span> <span id="fxnProfileLotsVal">—</span></div>
+                                            <div class="fxn-pstat-lbl">Лоты</div>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <!-- Subscription & License Card -->
+                                <div class="fxn-profile-card">
+                                    <div class="fxn-profile-card-header">
+                                        <div class="fxn-profile-card-title">
+                                            <span class="material-symbols-rounded">military_tech</span>
+                                            <span>Подписка Foxen</span>
+                                        </div>
+                                        <a href="https://t.me/FoxenFF_Bot" target="_blank" class="btn btn-ghost btn-sm fxn-spm-tg-stars-btn" style="display:inline-flex; align-items:center; gap:5px; font-size:11.5px; color:#ffb74d; text-decoration:none; padding:4px 10px; border-radius:7px; border:1px solid rgba(255,183,77,0.3); background:rgba(255,183,77,0.06); font-weight:500;">
+                                            <span class="material-symbols-rounded" style="font-size:15px; color:#ffb74d;">stars</span>
+                                            <span>Купить за Stars</span>
+                                            <span class="material-symbols-rounded" style="font-size:13px; opacity:0.7;">open_in_new</span>
+                                        </a>
+                                    </div>
+
+                                    <div class="fxn-profile-meta-list">
+                                        <div class="fxn-profile-meta-row">
+                                            <span class="label">Тариф</span>
+                                            <span class="val fxn-spm-val fxn-spm-plan-smallcaps fxn-premium-shimmer" id="fxnProfileSubPlan">LIFETIME</span>
+                                        </div>
+                                        <div class="fxn-profile-meta-row">
+                                            <span class="label">Статус</span>
+                                            <span class="val fxn-spm-status-wrap">
+                                                <span class="fxn-spm-status-dot active" id="fxnProfileStatusDot"></span>
+                                                <span id="fxnProfileSubStatus">Активна</span>
+                                            </span>
+                                        </div>
+                                        <div class="fxn-profile-meta-row">
+                                            <span class="label">Действует до</span>
+                                            <span class="val" id="fxnProfileSubExpiry">Бессрочно</span>
+                                        </div>
+                                        <div class="fxn-profile-meta-row fxn-clickable-row" id="fxnProfileEffectRow" title="Нажмите для настройки анимации ника">
+                                            <span class="label">Эффект ника</span>
+                                            <span class="val" style="color:var(--fxn-accent,#ff7e36); display:flex; align-items:center; gap:4px;">
+                                                <span id="fxnProfileEffectVal">Стандарт</span>
+                                                <span class="material-symbols-rounded" style="font-size:14px;">arrow_forward</span>
+                                            </span>
+                                        </div>
+                                    </div>
+
+                                    <!-- License Activation Form -->
+                                    <div class="fxn-license-inline-form" style="margin-top:12px; padding-top:12px; border-top:1px solid rgba(255,255,255,0.08);">
+                                        <div style="font-size:11.5px; color:var(--fxn-text-subtle, #9ca3af); margin-bottom:8px;">
+                                            Активировать новый ключ подписки:
+                                        </div>
+                                        <div style="display:flex; gap:8px; align-items:center;">
+                                            <input type="text" id="fxnLicenseKeyInput" class="fxn-input" placeholder="FXN-M01-XXXX-XXXX-XXXX-XXXX" autocomplete="off" spellcheck="false" style="flex:1; font-family:monospace; font-size:12px; letter-spacing:0.04em; text-transform:uppercase; padding:7px 10px;">
+                                            <button type="button" id="fxnRedeemKeyBtn" class="btn btn-solid" style="background:#ff7e36; color:#fff; border:none; padding:7px 14px; font-weight:600; font-size:12px; display:inline-flex; align-items:center; gap:5px; border-radius:7px; cursor:pointer; white-space:nowrap;">
+                                                <span class="material-symbols-rounded" style="font-size:16px;">check_circle</span>
+                                                <span>Активировать</span>
+                                            </button>
+                                        </div>
+                                        <div id="fxnLicenseFeedback" style="margin-top:8px; font-size:12px; border-radius:7px; padding:7px 10px; display:none;"></div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- BANNERS MANAGEMENT SECTION -->
+                            <div class="group" style="margin-top:20px;">
+                                <div class="group-header">
+                                    <div class="group-icon"><span class="material-symbols-rounded">wallpaper</span></div>
+                                    <div>
+                                        <div class="group-title">Баннеры предложений в таблице лотов</div>
+                                        <div class="group-desc">Стилизованные графические баннеры для выделения ваших предложений в общей таблице категорий FunPay</div>
+                                    </div>
+                                </div>
+
+                                <!-- Main Settings Controls -->
+                                <div class="row">
+                                    <div class="row-info">
+                                        <div class="row-title">Включить графические баннеры лотов</div>
+                                        <div class="row-desc">Отображать стилизованный фон на ваших строках в таблице FunPay</div>
+                                    </div>
+                                    <div class="row-ctrl">
+                                        <label class="switch" data-toggle="offerBannersEnabled">
+                                            <input type="checkbox" id="fxnOfferBannersToggle" checked>
+                                            <span class="slider"></span>
+                                        </label>
+                                    </div>
+                                </div>
+
+                                <div class="row">
+                                    <div class="row-info">
+                                        <div class="row-title">Режим применения баннеров</div>
+                                        <div class="row-desc">Показывать баннер только на ваших собственных лотах или на всех лотах страницы (демонстрация)</div>
+                                    </div>
+                                    <div class="row-ctrl">
+                                        <select id="fxnBannerModeSelect" class="fxn-select" style="min-width:210px;">
+                                            <option value="own">Только мои предложения (Рекомендуется)</option>
+                                            <option value="all">Все предложения на странице (Демо)</option>
+                                        </select>
+                                    </div>
+                                </div>
+
+                                <div class="row">
+                                    <div class="row-info">
+                                        <div class="row-title">Яркость / Непрозрачность баннера</div>
+                                        <div class="row-desc">Регулирует яркость фона для максимальной читаемости текста предложений (<b id="fxnBannerBrightnessVal">95%</b>)</div>
+                                    </div>
+                                    <div class="row-ctrl" style="min-width:220px;">
+                                        <input type="range" id="fxnBannerBrightnessSlider" min="20" max="100" value="95" step="1" style="width:100%;">
+                                    </div>
+                                </div>
+
+                                <!-- LIVE INTERACTIVE PREVIEW -->
+                                <div style="margin: 18px 0 10px 0;">
+                                    <div style="font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; color: var(--fxn-text-subtle, #9ca3af); margin-bottom: 8px; display:flex; align-items:center; gap:6px;">
+                                        <span class="material-symbols-rounded" style="font-size:16px; color:#ff7e36;">visibility</span>
+                                        <span>Живое превью лота в таблице FunPay:</span>
+                                        <span id="fxnPreviewActiveBadge" style="margin-left:auto; font-size:11px; padding:2px 8px; border-radius:5px; background:rgba(255,126,54,0.15); color:#ff7e36; border:1px solid rgba(255,126,54,0.3); font-weight:600;">Баннер #11</span>
+                                    </div>
+
+                                    <div class="fxn-lot-banner-preview-frame">
+                                        <div class="tc-item fxn-has-banner fxn-preview-row" id="fxnBannerPreviewRow">
+                                            <div class="tc-desc">
+                                                <div class="tc-desc-text">❤️ 🌸 [Готовый пак эмодзи] 🌸 [ +100 штук ] [ КРАСНАЯ ТЕМАТИКА ] 🌸 ❤️, Дизайн</div>
+                                            </div>
+                                            <div class="tc-user">
+                                                <div class="media-user-wrap">
+                                                    <div class="media-user-name" id="fxnPreviewUserName">VireonShop</div>
+                                                    <div class="media-user-reviews">
+                                                        <span class="rating"><span class="stars">★★★★★</span> 5.0</span>
+                                                        <span class="review-count">38 отзывов</span>
+                                                        <span class="online-status">на сайте год</span>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                            <div class="tc-amount">98 шт.</div>
+                                            <div class="tc-price">
+                                                <span class="val">0.0122</span>
+                                                <span class="unit">$</span>
+                                                <span class="auto-dlv-badge" title="Автоматическая выдача">⚡</span>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <!-- BANNER CATALOG & SELECTION GRID -->
+                                <div style="margin-top:24px;">
+                                    <div class="fxn-catalog-header-bar">
+                                        <div class="fxn-catalog-title-wrap">
+                                            <span class="material-symbols-rounded" style="color:#ff7e36; font-size:20px;">grid_view</span>
+                                            <span style="font-size:14px; font-weight:700; color:var(--fxn-text-main, #fff);">Каталог готовых баннеров</span>
+                                            <span class="badge" id="fxnBannerTotalCount" style="padding:2px 8px; border-radius:12px; background:rgba(255,255,255,0.08); font-size:11px; font-weight:600; color:#fff;">74 баннеров</span>
+                                        </div>
+
+                                        <!-- Search input -->
+                                        <div class="fxn-catalog-search-wrap">
+                                            <span class="material-symbols-rounded search-icon">search</span>
+                                            <input type="text" id="fxnBannerSearchInput" class="fxn-input" placeholder="Поиск по номеру (1-80)..." autocomplete="off" spellcheck="false">
+                                            <button type="button" id="fxnBannerSearchClearBtn" class="clear-btn" style="display:none;" title="Сбросить поиск">
+                                                <span class="material-symbols-rounded" style="font-size:14px;">close</span>
+                                            </button>
+                                        </div>
+                                    </div>
+
+                                    <!-- Filter chips -->
+                                    <div class="fxn-catalog-filter-chips" id="fxnBannerFilterChips">
+                                        <button type="button" class="fxn-chip active" data-range="all">Все (74)</button>
+                                        <button type="button" class="fxn-chip" data-range="1-20">1 — 20</button>
+                                        <button type="button" class="fxn-chip" data-range="21-40">21 — 40</button>
+                                        <button type="button" class="fxn-chip" data-range="41-60">41 — 60</button>
+                                        <button type="button" class="fxn-chip" data-range="61-80">61 — 80</button>
+                                    </div>
+
+                                    <!-- Grid of 74 Cards -->
+                                    <div class="fxn-banner-cards-grid" id="fxnBannerCardsGrid">
+                                        <!-- Populated dynamically by JS -->
+                                    </div>
+                                </div>
+
+                                <!-- CUSTOM BANNER OPTION -->
+                                <div class="fxn-custom-banner-box" style="margin-top:24px; padding:16px; border-radius:12px; background:rgba(255,255,255,0.02); border:1px solid rgba(255,255,255,0.08);">
+                                    <div style="font-size:13px; font-weight:600; color:var(--fxn-text-main,#fff); margin-bottom:4px; display:flex; align-items:center; gap:6px;">
+                                        <span class="material-symbols-rounded" style="font-size:17px; color:#a78bfa;">link</span>
+                                        <span>Свой баннер по прямой ссылке (URL / GIF)</span>
+                                    </div>
+                                    <div style="font-size:11.5px; color:var(--fxn-text-subtle,#9ca3af); margin-bottom:10px;">
+                                        Вы можете указать прямую ссылку на любое изображение или анимацию (рекомендуемый размер: 1200x80 px).
+                                    </div>
+                                    <div style="display:flex; gap:8px;">
+                                        <input type="text" id="fxnCustomBannerInput" class="fxn-input" placeholder="https://example.com/my-banner.png или .gif" autocomplete="off" spellcheck="false" style="flex:1; font-size:12px;">
+                                        <button type="button" id="fxnCustomBannerApplyBtn" class="btn btn-ghost" style="white-space:nowrap; padding:7px 14px;">
+                                            <span class="material-symbols-rounded" style="font-size:16px;">save</span>
+                                            <span>Применить свой</span>
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </section>
 
                     <!-- PANEL: НАСТРОЙКА СООБЩЕНИЙ (AI_MSG_CONFIG) -->
                     <section class="panel foxen-page-content" id="ai_msg_config" data-page="ai_msg_config" style="position:relative;">
@@ -1284,8 +1422,8 @@ function createMainPopup() {
                                 </p>
 
                                 <div class="fxn-support-grid-2" style="display:grid;grid-template-columns:1fr 1fr;gap:10px;width:100%;">
-                                    <a href="https://web.foxen.site/" target="_blank" class="btn btn-solid" style="background:#ffffff;color:#0a0a0a;border:1px solid #ffffff;font-weight:600;padding:10px 14px;justify-content:center;text-align:center;width:100%;box-sizing:border-box;">
-                                        <span class="material-symbols-rounded" style="font-size:18px;margin-right:6px;color:#0a0a0a;">crown</span>Купить Foxen Premium
+                                    <a href="https://t.me/FoxenFF_Bot" target="_blank" class="btn btn-solid" style="background:#ffffff;color:#0a0a0a;border:1px solid #ffffff;font-weight:600;padding:10px 14px;justify-content:center;text-align:center;width:100%;box-sizing:border-box;">
+                                        <span class="material-symbols-rounded" style="font-size:18px;margin-right:6px;color:#0a0a0a;">stars</span>Купить ключ за Stars (Telegram)
                                     </a>
                                     <a href="https://t.me/FoxenFF" target="_blank" class="btn btn-ghost" style="background:rgba(255,255,255,0.04);color:#ffffff;border:1px solid rgba(255,255,255,0.12);font-weight:500;padding:10px 14px;justify-content:center;text-align:center;width:100%;box-sizing:border-box;">
                                         <span class="material-symbols-rounded" style="font-size:18px;margin-right:6px;color:#ffffff;">send</span>Telegram-канал Foxen
@@ -4517,6 +4655,12 @@ function initMainPopupEvents(popup) {
             }
         }
 
+        // Синхронизация активного состояния виджета аккаунта в футере сайдбара
+        const accountWidget = root.querySelector('#fxnSidebarAccountWidget');
+        if (accountWidget) {
+            accountWidget.classList.toggle('active', effectiveId === 'profile');
+        }
+
         if (typeof window.fxnSyncDockbarActive === 'function') {
             window.fxnSyncDockbarActive();
         }
@@ -5075,78 +5219,304 @@ async function fxnUpdateSidebarAccountWidget(popupEl) {
 }
 
 /**
- * Инициализация обработчиков интерактивности модального окна профиля внутри сайдбара
+ * Инициализация каталога и выборки баннеров предложений (все 74 баннера)
+ */
+function fxnInitLotBannersCatalog(popupEl) {
+    if (!popupEl || popupEl._fxnLotBannersCatalogInited) return;
+    popupEl._fxnLotBannersCatalogInited = true;
+
+    const availableNums = window.__foxenLotBannersNums || [
+        1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20,
+        21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40,
+        41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 53, 54, 55, 58, 59, 60, 61, 62, 63,
+        64, 65, 67, 68, 69, 70, 71, 72, 74, 75, 76, 77, 78, 80
+    ];
+
+    const grid = popupEl.querySelector('#fxnBannerCardsGrid');
+    const previewRow = popupEl.querySelector('#fxnBannerPreviewRow');
+    const previewBadge = popupEl.querySelector('#fxnPreviewActiveBadge');
+    const brightnessSlider = popupEl.querySelector('#fxnBannerBrightnessSlider');
+    const brightnessVal = popupEl.querySelector('#fxnBannerBrightnessVal');
+    const modeSelect = popupEl.querySelector('#fxnBannerModeSelect');
+    const searchInput = popupEl.querySelector('#fxnBannerSearchInput');
+    const clearSearchBtn = popupEl.querySelector('#fxnBannerSearchClearBtn');
+    const filterChips = popupEl.querySelectorAll('#fxnBannerFilterChips .fxn-chip');
+    const totalCountEl = popupEl.querySelector('#fxnBannerTotalCount');
+    const customInput = popupEl.querySelector('#fxnCustomBannerInput');
+    const customApplyBtn = popupEl.querySelector('#fxnCustomBannerApplyBtn');
+    const enableToggle = popupEl.querySelector('#fxnOfferBannersToggle');
+
+    const storage = (typeof browser !== 'undefined' ? browser : chrome).storage;
+    const api = (typeof browser !== 'undefined' && browser.runtime?.getURL) ? browser : chrome;
+
+    function getBannerUrl(num) {
+        try {
+            return api.runtime.getURL(`content/banners/banner${num}.png`);
+        } catch (_) {
+            return `content/banners/banner${num}.png`;
+        }
+    }
+
+    let activeBannerId = 'banner11';
+    let currentBrightness = 95;
+    let currentFilterRange = 'all';
+    let currentSearchQuery = '';
+
+    function updatePreview(bannerUrl, label) {
+        if (!previewRow) return;
+        const targetBg = bannerUrl ? `url("${bannerUrl.replace(/"/g, '%22')}")` : 'none';
+        previewRow.style.setProperty('--fxn-lot-banner-url', targetBg);
+        previewRow.style.setProperty('background-image', targetBg, 'important');
+        previewRow.style.setProperty('filter', `brightness(${(currentBrightness / 100).toFixed(2)})`, 'important');
+        if (previewBadge) {
+            previewBadge.textContent = label || 'Баннер выбран';
+        }
+    }
+
+    function renderCards() {
+        if (!grid) return;
+        grid.innerHTML = '';
+
+        const filtered = availableNums.filter(num => {
+            if (currentFilterRange !== 'all') {
+                const parts = currentFilterRange.split('-');
+                if (parts.length === 2) {
+                    const min = parseInt(parts[0], 10);
+                    const max = parseInt(parts[1], 10);
+                    if (num < min || num > max) return false;
+                }
+            }
+            if (currentSearchQuery) {
+                const q = currentSearchQuery.toLowerCase();
+                const str = String(num);
+                const title = `баннер #${num}`.toLowerCase();
+                if (!str.includes(q) && !title.includes(q) && !`banner${num}`.includes(q)) {
+                    return false;
+                }
+            }
+            return true;
+        });
+
+        if (totalCountEl) {
+            totalCountEl.textContent = `${filtered.length} из ${availableNums.length} баннеров`;
+        }
+
+        if (filtered.length === 0) {
+            grid.innerHTML = `
+                <div style="grid-column: 1 / -1; padding: 32px 16px; text-align: center; color: var(--fxn-text-subtle, #9ca3af); font-size: 13px;">
+                    Баннеры по запросу «${currentSearchQuery}» не найдены
+                </div>
+            `;
+            return;
+        }
+
+        filtered.forEach(num => {
+            const bannerId = `banner${num}`;
+            const bannerUrl = getBannerUrl(num);
+            const isSelected = activeBannerId === bannerId;
+
+            const card = document.createElement('div');
+            card.className = `fxn-banner-pick-card ${isSelected ? 'active' : ''}`;
+            card.dataset.bannerId = bannerId;
+            card.dataset.bannerNum = num;
+
+            card.innerHTML = `
+                <div class="fxn-bpc-preview-wrap">
+                    <div class="fxn-bpc-thumb" style="background-image: url('${bannerUrl}');"></div>
+                    <div class="fxn-bpc-badge">#${num}</div>
+                    <div class="fxn-bpc-check" style="${isSelected ? '' : 'display:none;'}">
+                        <span class="material-symbols-rounded">check_circle</span>
+                    </div>
+                </div>
+                <div class="fxn-bpc-info">
+                    <span class="fxn-bpc-title">Баннер #${num}</span>
+                    <button type="button" class="fxn-bpc-select-btn ${isSelected ? 'selected' : ''}">
+                        ${isSelected ? 'Выбрано' : 'Выбрать'}
+                    </button>
+                </div>
+            `;
+
+            card.addEventListener('click', (e) => {
+                e.stopPropagation();
+                selectBanner(bannerId, num, bannerUrl);
+            });
+
+            grid.appendChild(card);
+        });
+    }
+
+    function selectBanner(bannerId, num, bannerUrl) {
+        activeBannerId = bannerId;
+        const targetUrl = bannerUrl || getBannerUrl(num);
+        updatePreview(targetUrl, `Баннер #${num}`);
+
+        grid?.querySelectorAll('.fxn-banner-pick-card').forEach(c => {
+            const isCur = c.dataset.bannerId === bannerId;
+            c.classList.toggle('active', isCur);
+            const check = c.querySelector('.fxn-bpc-check');
+            if (check) check.style.display = isCur ? '' : 'none';
+            const btn = c.querySelector('.fxn-bpc-select-btn');
+            if (btn) {
+                btn.classList.toggle('selected', isCur);
+                btn.textContent = isCur ? 'Выбрано' : 'Выбрать';
+            }
+        });
+
+        storage?.local?.set({ fxn_my_lot_banner: bannerId });
+
+        if (typeof window.__foxenApplyLotBanners === 'function') {
+            window.__foxenApplyLotBanners();
+        }
+    }
+
+    if (storage?.local) {
+        storage.local.get([
+            'offerBannersEnabled',
+            'fxn_my_lot_banner',
+            'fxn_my_lot_banner_custom_url',
+            'fxn_lot_banner_brightness',
+            'fxn_lot_banners_mode'
+        ], res => {
+            if (res.offerBannersEnabled !== undefined && enableToggle) {
+                enableToggle.checked = res.offerBannersEnabled !== false;
+            }
+            if (res.fxn_my_lot_banner) {
+                activeBannerId = res.fxn_my_lot_banner;
+            }
+            if (res.fxn_lot_banner_brightness !== undefined) {
+                currentBrightness = parseInt(res.fxn_lot_banner_brightness, 10) || 95;
+                if (brightnessSlider) brightnessSlider.value = currentBrightness;
+                if (brightnessVal) brightnessVal.textContent = `${currentBrightness}%`;
+            }
+            if (res.fxn_lot_banners_mode && modeSelect) {
+                modeSelect.value = res.fxn_lot_banners_mode;
+            }
+            if (res.fxn_my_lot_banner_custom_url && customInput) {
+                customInput.value = res.fxn_my_lot_banner_custom_url;
+            }
+
+            const m = activeBannerId.match(/^banner(\d+)$/i);
+            const num = m ? parseInt(m[1], 10) : 11;
+            updatePreview(getBannerUrl(num), `Баннер #${num}`);
+            renderCards();
+        });
+    } else {
+        renderCards();
+    }
+
+    if (brightnessSlider) {
+        brightnessSlider.addEventListener('input', (e) => {
+            currentBrightness = parseInt(e.target.value, 10) || 95;
+            if (brightnessVal) brightnessVal.textContent = `${currentBrightness}%`;
+            if (previewRow) {
+                previewRow.style.setProperty('filter', `brightness(${(currentBrightness / 100).toFixed(2)})`, 'important');
+            }
+            if (document.documentElement) {
+                document.documentElement.style.setProperty('--fxn-lot-banner-opacity', (currentBrightness / 100).toFixed(2));
+            }
+            storage?.local?.set({ fxn_lot_banner_brightness: currentBrightness });
+        });
+    }
+
+    if (modeSelect) {
+        modeSelect.addEventListener('change', (e) => {
+            storage?.local?.set({ fxn_lot_banners_mode: e.target.value });
+            if (typeof window.__foxenApplyLotBanners === 'function') {
+                window.__foxenApplyLotBanners();
+            }
+        });
+    }
+
+    if (enableToggle) {
+        enableToggle.addEventListener('change', (e) => {
+            storage?.local?.set({ offerBannersEnabled: e.target.checked });
+            if (typeof window.__foxenApplyLotBanners === 'function') {
+                window.__foxenApplyLotBanners();
+            }
+        });
+    }
+
+    if (searchInput) {
+        searchInput.addEventListener('input', (e) => {
+            currentSearchQuery = e.target.value.trim();
+            if (clearSearchBtn) {
+                clearSearchBtn.style.display = currentSearchQuery ? 'inline-flex' : 'none';
+            }
+            renderCards();
+        });
+    }
+
+    if (clearSearchBtn) {
+        clearSearchBtn.addEventListener('click', () => {
+            if (searchInput) searchInput.value = '';
+            currentSearchQuery = '';
+            clearSearchBtn.style.display = 'none';
+            renderCards();
+        });
+    }
+
+    filterChips.forEach(chip => {
+        chip.addEventListener('click', () => {
+            filterChips.forEach(c => c.classList.remove('active'));
+            chip.classList.add('active');
+            currentFilterRange = chip.dataset.range || 'all';
+            renderCards();
+        });
+    });
+
+    if (customApplyBtn && customInput) {
+        customApplyBtn.addEventListener('click', () => {
+            const url = customInput.value.trim();
+            if (!url) return;
+            activeBannerId = 'custom';
+            storage?.local?.set({
+                fxn_my_lot_banner: 'custom',
+                fxn_my_lot_banner_custom_url: url
+            });
+            updatePreview(url, 'Пользовательский URL');
+            if (typeof window.__foxenApplyLotBanners === 'function') {
+                window.__foxenApplyLotBanners();
+            }
+        });
+    }
+}
+
+/**
+ * Инициализация обработчиков интерактивности профиля и перехода из сайдбара
  */
 function fxnInitSidebarProfileModal(popupEl) {
     if (!popupEl || popupEl._fxnSpmInitialized) return;
     popupEl._fxnSpmInitialized = true;
 
-    const widget = popupEl.querySelector('#fxnSidebarAccountWidget');
-    const modal = popupEl.querySelector('#fxnSidebarProfileModal');
-    const backBtn = popupEl.querySelector('#fxnSpmBackBtn');
-    const refreshBtn = popupEl.querySelector('#fxnSpmRefreshBtn');
-    const copyIdBtn = popupEl.querySelector('#fxnSpmCopyIdBtn');
-    const effectRow = popupEl.querySelector('#fxnSpmEffectRow');
-    const ratingBox = popupEl.querySelector('#fxnSpmRatingBox');
-    const reviewsBox = popupEl.querySelector('#fxnSpmReviewsBox');
-    const statsBtn = popupEl.querySelector('#fxnSpmStatsBtn') || popupEl.querySelector('#fxnSpmStatsLink');
-    const sidebar = popupEl.querySelector('.sidebar');
-    const accountRow = popupEl.querySelector('.account');
-
-    if (!modal) return;
-
-    const openModal = () => {
-        const isTransparent = popupEl.classList.contains('fxn-menu-transparent') ||
-            popupEl.querySelector('.window')?.classList.contains('transparent-theme') ||
-            document.documentElement?.classList.contains('fxn-popup-theme-transparent') ||
-            document.documentElement?.getAttribute('data-fxn-popup-theme') === 'transparent';
-        modal.classList.toggle('transparent-theme', Boolean(isTransparent));
-        modal.classList.add('open');
-        modal.setAttribute('aria-hidden', 'false');
-        if (sidebar) {
-            sidebar.classList.add('has-profile-modal-open');
-            // Скрываем все соседние элементы сайдбара (категории, поиск, бренд, аккаунт), чтобы прозрачность не мешала чтению
-            sidebar.querySelectorAll('.brand, .sidebar-divider, .search, .nav, .account').forEach(el => {
-                el.style.setProperty('display', 'none', 'important');
-            });
-        }
-        fxnRefreshSidebarProfileData(popupEl, false);
-        // Запуск перерисовки эффекта ника на отображаемом имени в профиле
-        if (typeof window.__foxenScanAndApplyNicknameEffects === 'function') {
-            setTimeout(() => window.__foxenScanAndApplyNicknameEffects(), 60);
-        }
-    };
-
-    const closeModal = () => {
-        modal.classList.remove('open');
-        modal.setAttribute('aria-hidden', 'true');
-        if (sidebar) {
-            sidebar.classList.remove('has-profile-modal-open');
-            // Восстанавливаем видимость элементов сайдбара
-            sidebar.querySelectorAll('.brand, .sidebar-divider, .search, .nav, .account').forEach(el => {
-                el.style.removeProperty('display');
-            });
-        }
-    };
-
-    // Открытие по клику на плашку профиля в футере сайдбара
-    if (widget) {
-        widget.addEventListener('click', (e) => {
-            e.stopPropagation();
-            if (modal.classList.contains('open')) {
-                closeModal();
-            } else {
-                openModal();
-            }
-        });
+    // Полный демонтаж любых устаревших оверлейных модалок профиля в DOM
+    popupEl.querySelectorAll('.fxn-sidebar-profile-modal, #fxnSidebarProfileModal').forEach(el => el.remove());
+    const sidebar = popupEl.querySelector('#fxnSidebar');
+    if (sidebar) {
+        sidebar.classList.remove('has-profile-modal-open');
     }
 
-    // Закрытие по кнопке «Назад»
-    if (backBtn) {
-        backBtn.addEventListener('click', (e) => {
+    const widget = popupEl.querySelector('#fxnSidebarAccountWidget');
+    const refreshBtn = popupEl.querySelector('#fxnProfileRefreshBtn, #fxnSpmRefreshBtn');
+    const copyIdBtn = popupEl.querySelector('#fxnProfileCopyIdBtn, #fxnSpmCopyIdBtn');
+    const effectRow = popupEl.querySelector('#fxnProfileEffectRow, #fxnSpmEffectRow');
+    const ratingBox = popupEl.querySelector('#fxnProfileRatingBox, #fxnSpmRatingBox');
+    const reviewsBox = popupEl.querySelector('#fxnProfileReviewsBox, #fxnSpmReviewsBox');
+    const lotsBox = popupEl.querySelector('#fxnProfileLotsBox');
+    const statsBtn = popupEl.querySelector('#fxnSpmStatsBtn') || popupEl.querySelector('#fxnSpmStatsLink');
+
+    // Открытие полноценного раздела «profile» по клику на плашку профиля в футере сайдбара
+    if (widget) {
+        widget.onclick = (e) => {
+            e.preventDefault();
             e.stopPropagation();
-            closeModal();
-        });
+            if (typeof window.switchFoxenPanel === 'function') {
+                window.switchFoxenPanel('profile');
+            }
+            fxnRefreshSidebarProfileData(popupEl, false);
+            if (typeof window.__foxenScanAndApplyNicknameEffects === 'function') {
+                setTimeout(() => window.__foxenScanAndApplyNicknameEffects(), 60);
+            }
+        };
     }
 
     // Принудительное обновление данных из БД
@@ -5161,9 +5531,9 @@ function fxnInitSidebarProfileModal(popupEl) {
     if (copyIdBtn) {
         copyIdBtn.addEventListener('click', async (e) => {
             e.stopPropagation();
-            const idTag = popupEl.querySelector('#fxnSpmFoxenId');
+            const idTag = popupEl.querySelector('#fxnProfileFoxenId, #fxnSpmFoxenId');
             const idText = idTag ? idTag.textContent.trim() : '';
-            if (!idText) return;
+            if (!idText || idText === '—') return;
 
             try {
                 await navigator.clipboard.writeText(idText);
@@ -5181,14 +5551,116 @@ function fxnInitSidebarProfileModal(popupEl) {
         });
     }
 
+    // Активация лицензионного ключа Foxen Premium (Upstash Redis + Cloudflare Worker)
+    const redeemKeyBtn = popupEl.querySelector('#fxnRedeemKeyBtn');
+    const licenseInput = popupEl.querySelector('#fxnLicenseKeyInput');
+    const feedbackEl = popupEl.querySelector('#fxnLicenseFeedback');
+
+    if (redeemKeyBtn && licenseInput) {
+        const handleRedeem = async () => {
+            const rawKey = licenseInput.value.trim().toUpperCase();
+            if (!rawKey) {
+                if (feedbackEl) {
+                    feedbackEl.textContent = 'Пожалуйста, введите лицензионный ключ (FXN-M01-...)';
+                    feedbackEl.style.display = 'block';
+                    feedbackEl.style.background = 'rgba(239, 68, 68, 0.15)';
+                    feedbackEl.style.color = '#ef4444';
+                    feedbackEl.style.border = '1px solid rgba(239, 68, 68, 0.3)';
+                }
+                licenseInput.focus();
+                return;
+            }
+
+            const fpIdEl = popupEl.querySelector('#fxnProfileFpUserId, #fxnSpmFpUserId');
+            let funpayId = fpIdEl ? fpIdEl.textContent.trim() : '';
+            if (!funpayId || funpayId === '—') {
+                const headerUserLink = document.querySelector('#header a[href*="/users/"], .navbar-right a[href*="/users/"]');
+                const m = headerUserLink?.getAttribute('href')?.match(/\/users\/(\d+)/);
+                if (m) funpayId = m[1];
+            }
+            if (!funpayId || funpayId === '—') {
+                const storage = (typeof browser !== 'undefined' ? browser : chrome).storage?.local;
+                if (storage) {
+                    const st = await storage.get(['fpCurrentUserInfo', 'foxen_user_profile']);
+                    funpayId = st?.fpCurrentUserInfo?.userId || st?.foxen_user_profile?.userId || st?.foxen_user_profile?.FP_USER_ID || '';
+                }
+            }
+
+            if (!funpayId || funpayId === '—') {
+                if (feedbackEl) {
+                    feedbackEl.textContent = 'Не удалось определить ваш FunPay ID. Пожалуйста, откройте любую страницу FunPay под своим аккаунтом.';
+                    feedbackEl.style.display = 'block';
+                    feedbackEl.style.background = 'rgba(239, 68, 68, 0.15)';
+                    feedbackEl.style.color = '#ef4444';
+                    feedbackEl.style.border = '1px solid rgba(239, 68, 68, 0.3)';
+                }
+                return;
+            }
+
+            const usernameEl = popupEl.querySelector('#fxnProfileUsername, #fxnSpmUsername');
+            const username = usernameEl ? usernameEl.textContent.trim() : '';
+
+            redeemKeyBtn.disabled = true;
+            redeemKeyBtn.innerHTML = '<span class="material-symbols-rounded fxn-spm-spinning" style="font-size:16px;">progress_activity</span><span>Активация...</span>';
+            if (feedbackEl) feedbackEl.style.display = 'none';
+
+            try {
+                const redeemFn = window.fxnRedeemLicenseKey;
+                if (typeof redeemFn !== 'function') {
+                    throw new Error('Функция активации ключа не инициализирована.');
+                }
+                const result = await redeemFn(rawKey, funpayId, username);
+                licenseInput.value = '';
+                if (feedbackEl) {
+                    feedbackEl.textContent = result.message || 'Лицензионный ключ успешно активирован! Foxen Premium включен 👑';
+                    feedbackEl.style.display = 'block';
+                    feedbackEl.style.background = 'rgba(16, 185, 129, 0.15)';
+                    feedbackEl.style.color = '#10b981';
+                    feedbackEl.style.border = '1px solid rgba(16, 185, 129, 0.3)';
+                }
+                if (typeof showNotification === 'function') {
+                    showNotification(result.message || 'Foxen Premium успешно активирован! 👑', false);
+                }
+                setTimeout(() => {
+                    fxnRefreshSidebarProfileData(popupEl, true);
+                }, 400);
+            } catch (err) {
+                if (feedbackEl) {
+                    feedbackEl.textContent = err.message || 'Ошибка активации ключа. Проверьте правильность ввода.';
+                    feedbackEl.style.display = 'block';
+                    feedbackEl.style.background = 'rgba(239, 68, 68, 0.15)';
+                    feedbackEl.style.color = '#ef4444';
+                    feedbackEl.style.border = '1px solid rgba(239, 68, 68, 0.3)';
+                }
+            } finally {
+                redeemKeyBtn.disabled = false;
+                redeemKeyBtn.innerHTML = '<span class="material-symbols-rounded">check_circle</span><span>Активировать</span>';
+            }
+        };
+
+        redeemKeyBtn.addEventListener('click', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            handleRedeem();
+        });
+
+        licenseInput.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                handleRedeem();
+            }
+        });
+    }
+
     // Интерактивный переход к странице эффектов при клике на строку «Эффект ника»
     if (effectRow) {
         effectRow.addEventListener('click', (e) => {
             e.stopPropagation();
-            closeModal();
             const effectsItem = popupEl.querySelector('.nav-subitem[data-target="effects"]');
             if (effectsItem) {
                 effectsItem.click();
+            } else if (typeof window.switchFoxenPanel === 'function') {
+                window.switchFoxenPanel('effects');
             }
         });
     }
@@ -5198,11 +5670,11 @@ function fxnInitSidebarProfileModal(popupEl) {
         if (popupEl._fxnSpmCurrentUserId && popupEl._fxnSpmCurrentUserId !== '—') {
             return String(popupEl._fxnSpmCurrentUserId);
         }
-        const text = popupEl.querySelector('#fxnSpmFpUserId')?.textContent?.trim();
+        const text = popupEl.querySelector('#fxnProfileFpUserId, #fxnSpmFpUserId')?.textContent?.trim();
         if (text && text !== '—' && text !== '') {
             return text;
         }
-        const linkHref = popupEl.querySelector('#fxnSpmFpUserLink')?.getAttribute('href');
+        const linkHref = popupEl.querySelector('#fxnProfileFpUserLink, #fxnSpmFpUserLink')?.getAttribute('href');
         const mHref = linkHref?.match(/\/users\/(\d+)/);
         if (mHref) return mHref[1];
         const domLink = document.querySelector('.user-link[href*="/users/"], .navbar-right a[href*="/users/"]');
@@ -5217,7 +5689,6 @@ function fxnInitSidebarProfileModal(popupEl) {
         const userId = getResolvedUserId();
         const targetHash = hash ? (hash.startsWith('#') ? hash : '#' + hash) : '';
         if (userId) {
-            // Если пользователь уже находится на своей странице профиля, скроллим к отзывам
             if (window.location.pathname.startsWith(`/users/${userId}`) && targetHash) {
                 const el = document.querySelector(targetHash) || document.querySelector('.reviews, .review-list, .user-profile-reviews');
                 if (el) {
@@ -5241,18 +5712,15 @@ function fxnInitSidebarProfileModal(popupEl) {
 
     if (ratingBox) ratingBox.addEventListener('click', () => openUserReviews('#reviews'));
     if (reviewsBox) reviewsBox.addEventListener('click', () => openUserReviews('#reviews'));
+    if (lotsBox) lotsBox.addEventListener('click', () => openUserReviews(''));
     if (statsBtn) statsBtn.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); openUserReviews(''); });
 
-    // Закрытие по нажатию клавиши Escape
-    document.addEventListener('keydown', (e) => {
-        if (e.key === 'Escape' && modal.classList.contains('open')) {
-            closeModal();
-        }
-    });
+    // Инициализация каталога баннеров предложений
+    fxnInitLotBannersCatalog(popupEl);
 }
 
 /**
- * Отрисовка данных профиля в сайдбар и в модальное окно
+ * Отрисовка данных профиля в сайдбар и в полноценный раздел профиля & баннеров
  */
 function fxnRenderSidebarProfileUI(popupEl, data) {
     if (!popupEl || !data) return;
@@ -5301,55 +5769,58 @@ function fxnRenderSidebarProfileUI(popupEl, data) {
         sbSub.textContent = (foxenId && foxenId !== '—' && foxenId !== 'FX-000000') ? foxenId : 'Foxen active';
     }
 
-    // 2. Обновляем модальное окно
-    const spmAvatar = popupEl.querySelector('#fxnSpmAvatar');
-    if (spmAvatar && avatar) spmAvatar.src = avatar;
+    // 2. Обновляем раздел профиля и превью
+    popupEl.querySelectorAll('#fxnProfileAvatar, #fxnSpmAvatar').forEach(el => {
+        if (avatar) el.src = avatar;
+    });
 
-    const spmName = popupEl.querySelector('#fxnSpmUsername');
-    if (spmName) {
-        spmName.textContent = username;
-        if (typeof window.__foxenScanAndApplyNicknameEffects === 'function') {
-            setTimeout(() => window.__foxenScanAndApplyNicknameEffects(), 50);
+    popupEl.querySelectorAll('#fxnProfileUsername, #fxnSpmUsername, #fxnPreviewUserName').forEach(el => {
+        el.textContent = username;
+    });
+    if (typeof window.__foxenScanAndApplyNicknameEffects === 'function') {
+        setTimeout(() => window.__foxenScanAndApplyNicknameEffects(), 50);
+    }
+
+    popupEl.querySelectorAll('#fxnProfileFoxenId, #fxnSpmFoxenId').forEach(el => {
+        el.textContent = foxenId;
+    });
+
+    popupEl.querySelectorAll('#fxnProfileFpUserId, #fxnSpmFpUserId').forEach(el => {
+        if (userId) el.textContent = userId;
+    });
+
+    popupEl.querySelectorAll('#fxnProfileFpUserLink, #fxnSpmFpUserLink').forEach(el => {
+        if (userId) {
+            el.href = `https://funpay.com/users/${encodeURIComponent(userId)}/`;
+            el.style.display = 'inline-flex';
+        } else {
+            el.style.display = 'none';
         }
+    });
+
+    const licFpId = popupEl.querySelector('#fxnLicenseFpId');
+    if (licFpId && userId) {
+        licFpId.textContent = `#${userId}`;
     }
 
-    const spmId = popupEl.querySelector('#fxnSpmFoxenId');
-    if (spmId) spmId.textContent = foxenId;
+    // Подписка: тариф и статус (стиль small caps + shimmer)
+    popupEl.querySelectorAll('#fxnProfileSubPlan, #fxnSpmSubPlan').forEach(el => {
+        el.textContent = planName;
+        el.classList.toggle('fxn-premium-shimmer', validActive);
+    });
 
-    const spmFpUserId = popupEl.querySelector('#fxnSpmFpUserId');
-    const spmFpLink = popupEl.querySelector('#fxnSpmFpUserLink');
-    if (spmFpUserId && userId) {
-        spmFpUserId.textContent = userId;
-        if (spmFpLink) {
-            spmFpLink.href = `https://funpay.com/users/${encodeURIComponent(userId)}/`;
-            spmFpLink.style.display = 'inline-flex';
-        }
-    } else if (spmFpLink) {
-        spmFpLink.style.display = 'none';
-    }
+    popupEl.querySelectorAll('#fxnProfileSubStatus, #fxnSpmSubStatus').forEach(el => {
+        el.textContent = validActive ? (isLifetime ? 'Бессрочно' : 'Активна') : 'Не активна';
+    });
 
-    // Подписка: тариф и статус (одно упоминание тарифа, без слова Foxen, стиль small caps + shimmer)
-    const spmSubPlan = popupEl.querySelector('#fxnSpmSubPlan');
-    if (spmSubPlan) {
-        spmSubPlan.textContent = planName;
-        spmSubPlan.classList.toggle('fxn-premium-shimmer', validActive);
-    }
-
-    const spmSubStatus = popupEl.querySelector('#fxnSpmSubStatus');
-    const spmStatusDot = popupEl.querySelector('#fxnSpmStatusDot');
-    if (spmSubStatus) {
-        spmSubStatus.textContent = validActive ? 'Активна' : 'Бесплатный';
-    }
-    if (spmStatusDot) {
-        spmStatusDot.className = `fxn-spm-status-dot ${validActive ? 'active' : ''}`;
-    }
+    popupEl.querySelectorAll('#fxnProfileStatusDot, #fxnSpmStatusDot').forEach(el => {
+        el.className = `fxn-spm-status-dot ${validActive ? 'active' : ''}`;
+    });
 
     // Срок действия
-    const spmSubExpiry = popupEl.querySelector('#fxnSpmSubExpiry');
-    if (spmSubExpiry) {
-        if (!validActive) {
-            spmSubExpiry.textContent = '—';
-        } else if (sub.expires_at) {
+    let expiryText = '—';
+    if (validActive) {
+        if (sub.expires_at) {
             try {
                 const expDate = new Date(sub.expires_at);
                 const now = new Date();
@@ -5358,7 +5829,7 @@ function fxnRenderSidebarProfileUI(popupEl, data) {
                 const dateStr = expDate.toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit', year: 'numeric' });
 
                 if (diffDays <= 0) {
-                    spmSubExpiry.textContent = `До ${dateStr} (истекает сегодня)`;
+                    expiryText = `До ${dateStr} (истекает сегодня)`;
                 } else {
                     const mod10 = diffDays % 10;
                     const mod100 = diffDays % 100;
@@ -5370,19 +5841,23 @@ function fxnRenderSidebarProfileUI(popupEl, data) {
                     } else if (mod10 >= 2 && mod10 <= 4 && (mod100 < 10 || mod100 >= 20)) {
                         daysWord = 'дня';
                     }
-                    spmSubExpiry.textContent = `До ${dateStr} (${ostalosWord} ${diffDays} ${daysWord})`;
+                    expiryText = `До ${dateStr} (${ostalosWord} ${diffDays} ${daysWord})`;
                 }
             } catch (_) {
-                spmSubExpiry.textContent = String(sub.expires_at);
+                expiryText = String(sub.expires_at);
             }
         } else if (isLifetime) {
-            spmSubExpiry.textContent = 'Бессрочно';
+            expiryText = 'Бессрочно';
         } else {
-            spmSubExpiry.textContent = 'Активна';
+            expiryText = 'Активна';
         }
     }
 
-    // Экосистема: Telegram (простой текст без ссылок)
+    popupEl.querySelectorAll('#fxnProfileSubExpiry, #fxnSpmSubExpiry').forEach(el => {
+        el.textContent = expiryText;
+    });
+
+    // Экосистема: Telegram
     const spmTgUser = popupEl.querySelector('#fxnSpmTgUser');
     if (spmTgUser) {
         if (data.tgUsername) {
@@ -5398,12 +5873,11 @@ function fxnRenderSidebarProfileUI(popupEl, data) {
         spmVerifiedText.textContent = data.isVerified ? 'Подтверждён' : 'Базовая';
     }
 
-    // Эффект ника: простое текстовое название эффекта без плашек и иконок
-    const spmEffect = popupEl.querySelector('#fxnSpmEffectVal');
-    if (spmEffect) {
-        const effectName = fxnFormatNicknameEffectName(data.nicknameEffect);
-        spmEffect.textContent = effectName || 'Стандарт';
-    }
+    // Эффект ника
+    const effectName = fxnFormatNicknameEffectName(data.nicknameEffect);
+    popupEl.querySelectorAll('#fxnProfileEffectVal, #fxnSpmEffectVal').forEach(el => {
+        el.textContent = effectName || 'Стандарт';
+    });
 
     const spmCreated = popupEl.querySelector('#fxnSpmCreatedAt');
     if (spmCreated) {
@@ -5419,19 +5893,17 @@ function fxnRenderSidebarProfileUI(popupEl, data) {
     }
 
     // FunPay статистика: Рейтинг и Отзывы
-    const ratingVal = popupEl.querySelector('#fxnSpmRatingVal');
-    if (ratingVal) {
-        ratingVal.textContent = data.rating ? String(data.rating) : '5.0';
-    }
+    popupEl.querySelectorAll('#fxnProfileRatingVal, #fxnSpmRatingVal').forEach(el => {
+        el.textContent = data.rating ? String(data.rating) : '5.0';
+    });
 
-    const reviewsVal = popupEl.querySelector('#fxnSpmReviewsVal');
-    if (reviewsVal) {
-        reviewsVal.textContent = data.reviewsCount !== null && data.reviewsCount !== undefined ? String(data.reviewsCount) : '—';
-    }
+    popupEl.querySelectorAll('#fxnProfileReviewsVal, #fxnSpmReviewsVal').forEach(el => {
+        el.textContent = (data.reviewsCount !== null && data.reviewsCount !== undefined) ? String(data.reviewsCount) : '—';
+    });
 }
 
 /**
- * Запрос свежих данных профиля из БД через api.foxen.site / Worker / Supabase + FunPay Live Stats
+ * Запрос актуального статуса подписки и профиля через Cloudflare Worker / Upstash Redis + FunPay Live Stats
  */
 async function fxnRefreshSidebarProfileData(popupEl, isManual = false) {
     if (!popupEl) return;
@@ -5533,8 +6005,13 @@ async function fxnRefreshSidebarProfileData(popupEl, isManual = false) {
 
         let freshProfile = null;
 
-        // Запрос профиля через API (Edge KV 300s + Firestore)
-        if (typeof fxnFetchProfileByFpUser === 'function') {
+        // Запрос статуса подписки через Cloudflare Worker (/api/check-premium) & Upstash Redis
+        if (typeof fxnCheckPremium === 'function' && userId) {
+            try {
+                freshProfile = await fxnCheckPremium(userId, username);
+            } catch (_) {}
+        }
+        if (!freshProfile && typeof fxnFetchProfileByFpUser === 'function') {
             try {
                 freshProfile = await fxnFetchProfileByFpUser(identifier);
             } catch (_) {}

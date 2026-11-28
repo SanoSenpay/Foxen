@@ -764,6 +764,10 @@ function initializeMarkAllAsRead() {
                 </span>
             </label>
             <div class="fxn-chat-dd-divider"></div>
+            <button type="button" class="fxn-chat-dd-item fxn-chat-dd-action" id="foxen-chat-settings-btn">
+                <span class="material-icons fxn-chat-dd-ico">tune</span>
+                <span class="fxn-chat-dd-text">Настройки чата</span>
+            </button>
             <button type="button" class="fxn-chat-dd-item fxn-chat-dd-action" id="foxen-restore-hidden-dialogs-btn" style="display:none;">
                 <span class="material-icons fxn-chat-dd-ico">visibility</span>
                 <span class="fxn-chat-dd-text">Скрытые диалоги <span class="fxn-hidden-count"></span></span>
@@ -854,6 +858,16 @@ function initializeMarkAllAsRead() {
             if (fxnExtAlive()) {
                 const extApi = typeof browser !== 'undefined' ? browser : chrome;
                 await fxnSafe(() => extApi.storage.local.set({ foxenIsMarkedFilterActive: filterCheckbox.checked }));
+            }
+        });
+
+        const chatSettingsBtn = dropdownMenu.querySelector('#foxen-chat-settings-btn');
+        chatSettingsBtn?.addEventListener('click', (e) => {
+            e.stopPropagation();
+            dropdownWrap.classList.remove('open');
+            optionsBtn.setAttribute('aria-expanded', 'false');
+            if (typeof openFoxenChatSettingsModal === 'function') {
+                openFoxenChatSettingsModal();
             }
         });
 
@@ -979,4 +993,611 @@ function initializeMarkAllAsRead() {
     });
 
     observer.observe(document.body, { childList: true, subtree: true });
+}
+
+// ==========================================================================
+// Foxen Chat Custom Styles & Settings Modal
+// ==========================================================================
+const DEFAULT_FOXEN_CHAT_STYLE = {
+    borderRadius: 16,
+    glowEnabled: false,
+    glowMode: 'glow',      // 'glow' | 'shadow'
+    glowColor: '#a855f7',
+    glowBlur: 24,
+    glowSpread: 0,
+    glowOpacity: 50,
+    modalBackdropBlur: true
+};
+
+function hexToRgbaChat(hex, alpha) {
+    let cleanHex = (hex || '#a855f7').replace('#', '').trim();
+    if (cleanHex.length === 3) {
+        cleanHex = cleanHex.split('').map(c => c + c).join('');
+    }
+    const num = parseInt(cleanHex, 16);
+    if (isNaN(num)) return `rgba(168, 85, 247, ${alpha})`;
+    const r = (num >> 16) & 255;
+    const g = (num >> 8) & 255;
+    const b = num & 255;
+    return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+}
+
+function computeChatShadow(settings) {
+    if (!settings || !settings.glowEnabled) {
+        return 'none';
+    }
+    const color = settings.glowColor || '#a855f7';
+    const opacity = Math.min(1, Math.max(0.05, (parseInt(settings.glowOpacity, 10) || 50) / 100));
+    const rgba = hexToRgbaChat(color, opacity);
+    const blur = parseInt(settings.glowBlur, 10) || 0;
+    const spread = parseInt(settings.glowSpread, 10) || 0;
+
+    if (settings.glowMode === 'shadow') {
+        return `0 12px ${blur}px ${spread}px ${rgba}`;
+    }
+    // High-fidelity multi-layer neon glow: core beam + outer radiance + ambient soft wash
+    const softAlpha = Math.max(0.08, opacity * 0.55);
+    const wideAlpha = Math.max(0.04, opacity * 0.28);
+    const softRgba = hexToRgbaChat(color, softAlpha);
+    const wideRgba = hexToRgbaChat(color, wideAlpha);
+    const outerBlur = Math.max(14, Math.round(blur * 1.5));
+    const wideBlur = Math.max(24, Math.round(blur * 2.4));
+    const outerSpread = Math.max(0, spread + 2);
+    const wideSpread = Math.max(0, spread + 4);
+    return `0 0 ${blur}px ${spread}px ${rgba}, 0 0 ${outerBlur}px ${outerSpread}px ${softRgba}, 0 0 ${wideBlur}px ${wideSpread}px ${wideRgba}`;
+}
+
+function applyFoxenChatCustomStyles(settings) {
+    const s = { ...DEFAULT_FOXEN_CHAT_STYLE, ...(settings || {}) };
+    const radius = Math.min(60, Math.max(0, parseInt(s.borderRadius, 10) || 0));
+    const shadow = computeChatShadow(s);
+
+    if (document.documentElement) {
+        document.documentElement.style.setProperty('--fxn-chat-border-radius', `${radius}px`);
+        document.documentElement.style.setProperty('--fxn-chat-box-shadow', shadow);
+    }
+
+    let styleTag = document.getElementById('foxen-chat-custom-style-tag');
+    if (!styleTag) {
+        styleTag = document.createElement('style');
+        styleTag.id = 'foxen-chat-custom-style-tag';
+        (document.head || document.documentElement).appendChild(styleTag);
+    }
+
+    const borderGlow = s.glowEnabled
+        ? `border: 1px solid ${hexToRgbaChat(s.glowColor, Math.min(0.85, (s.glowOpacity / 100) * 0.75 + 0.15))} !important;`
+        : 'border: none !important;';
+
+    styleTag.textContent = `
+        :root {
+            --fxn-chat-border-radius: ${radius}px !important;
+            --fxn-chat-box-shadow: ${shadow} !important;
+        }
+        .chat-full,
+        .chat-full.chat-bookmarks-nonempty,
+        .chat.chat-float:not(.chat-full *):not(.chat-full),
+        .chat:not(.chat-full *):not(.chat-full):not(.affix):not(.affix-bottom):not(.chat-float):not(:has(~ .chat-detail)):not(:has(~ .chat-detail-list)):not(.chat-contacts ~ .chat),
+        .chat-promo {
+            border-radius: var(--fxn-chat-border-radius, ${radius}px) !important;
+            overflow: hidden !important;
+            ${s.glowEnabled ? `box-shadow: ${shadow} !important;` : ''}
+            ${s.glowEnabled ? borderGlow : ''}
+        }
+        /* Блок переписки посередине: убираем свечение, тени и рамки */
+        .chat-full .chat,
+        .chat-full.chat-bookmarks-nonempty .chat,
+        .chat-contacts ~ .chat,
+        .chat-contacts + .chat,
+        .chat:has(~ .chat-detail),
+        .chat:has(~ .chat-detail-list),
+        body.funpay-redesigned .chat-full .chat,
+        body.funpay-redesigned .chat-contacts ~ .chat,
+        body.funpay-redesigned .chat:has(~ .chat-detail),
+        body.funpay-redesigned .chat:has(~ .chat-detail-list) {
+            box-shadow: none !important;
+            border: none !important;
+            border-left: none !important;
+            border-right: none !important;
+            border-top: none !important;
+            border-bottom: none !important;
+            outline: none !important;
+        }
+        .chat-full .chat,
+        .chat-full .chat-contacts,
+        .chat-full .chat-detail,
+        .chat-full .chat-bookmarks,
+        .chat-full .chat-header,
+        .chat-full .chat-full-header,
+        .chat-full.chat-bookmarks-nonempty .chat,
+        .chat-full.chat-bookmarks-nonempty .chat-contacts,
+        .chat-full.chat-bookmarks-nonempty .chat-detail,
+        .chat-full.chat-bookmarks-nonempty .chat-bookmarks,
+        body.funpay-redesigned .chat-full .chat,
+        body.funpay-redesigned .chat-full .chat-header {
+            border-radius: 0 !important;
+        }
+    `;
+
+    try {
+        localStorage.setItem('foxen_chat_custom_style', JSON.stringify(s));
+        sessionStorage.setItem('foxen_chat_custom_style', JSON.stringify(s));
+    } catch (_) {}
+}
+
+function initFoxenChatCustomStyles() {
+    let localData = null;
+    try {
+        const cached = localStorage.getItem('foxen_chat_custom_style') || sessionStorage.getItem('foxen_chat_custom_style');
+        if (cached) {
+            localData = JSON.parse(cached);
+        }
+    } catch (_) {}
+
+    if (localData) {
+        applyFoxenChatCustomStyles(localData);
+    } else {
+        applyFoxenChatCustomStyles(DEFAULT_FOXEN_CHAT_STYLE);
+    }
+
+    const extApi = (typeof browser !== 'undefined' && browser?.storage) ? browser : (typeof chrome !== 'undefined' ? chrome : null);
+    if (extApi && extApi.storage?.local) {
+        try {
+            extApi.storage.local.get('foxen_chat_custom_style', (res) => {
+                if (extApi.runtime?.lastError) return;
+                if (res && res.foxen_chat_custom_style) {
+                    applyFoxenChatCustomStyles(res.foxen_chat_custom_style);
+                } else if (localData) {
+                    // Seed storage.local with existing local data so settings never get erased
+                    try { extApi.storage.local.set({ foxen_chat_custom_style: localData }); } catch (_) {}
+                }
+            });
+        } catch (_) {}
+
+        try {
+            extApi.storage.onChanged?.addListener((changes, area) => {
+                if (area === 'local' && changes.foxen_chat_custom_style) {
+                    applyFoxenChatCustomStyles(changes.foxen_chat_custom_style.newValue);
+                }
+            });
+        } catch (_) {}
+    }
+}
+
+function openFoxenChatSettingsModal() {
+    let overlay = document.getElementById('foxen-chat-settings-modal');
+    if (!overlay) {
+        overlay = document.createElement('div');
+        overlay.id = 'foxen-chat-settings-modal';
+        overlay.className = 'foxen-modal-overlay';
+        overlay.style.display = 'none';
+
+        overlay.innerHTML = `
+            <div class="foxen-modal-content fxn-chat-settings-dialog" role="dialog" aria-modal="true" aria-labelledby="fxn-cs-modal-title">
+                <div class="foxen-modal-header fxn-chat-settings-header">
+                    <div class="fxn-chat-settings-title-wrap">
+                        <span class="material-icons fxn-cs-header-icon">tune</span>
+                        <div>
+                            <h3 id="fxn-cs-modal-title">Настройки чата</h3>
+                            <p class="fxn-cs-header-desc">Скругление углов, свечение и эффекты оформления</p>
+                        </div>
+                    </div>
+                    <div class="fxn-cs-header-actions">
+                        <!-- Тумблер отключения блюра за модалкой -->
+                        <div class="fxn-cs-blur-switch-pill" id="fxn-cs-blur-switch-wrap" title="Включить / выключить размытие фона за модальным окном">
+                            <span class="material-icons" style="font-size:15px; opacity:0.85;">blur_on</span>
+                            <span>Блюр фона</span>
+                            <label class="fxn-mini-switch" for="fxn-cs-modal-blur-toggle">
+                                <input type="checkbox" id="fxn-cs-modal-blur-toggle" checked>
+                                <span class="fxn-mini-slider"></span>
+                            </label>
+                        </div>
+                        <button type="button" class="foxen-modal-close" id="fxn-cs-close-btn" aria-label="Закрыть">
+                            <span class="material-icons" style="font-size:18px;">close</span>
+                        </button>
+                    </div>
+                </div>
+
+                <div class="foxen-modal-body fxn-chat-settings-body">
+                    <!-- 1. Скругление углов -->
+                    <div class="fxn-cs-card">
+                        <div class="fxn-cs-row-between">
+                            <div class="fxn-cs-row-title">
+                                <span class="material-icons">rounded_corner</span>
+                                <div>
+                                    <span>Скругление углов</span>
+                                    <div class="fxn-cs-row-sub">Радиус внешнего контейнера чата</div>
+                                </div>
+                            </div>
+                            <span class="fxn-cs-badge" id="fxn-cs-radius-val">16 px</span>
+                        </div>
+                        <input type="range" class="fxn-cs-slider" id="fxn-cs-radius-slider" min="0" max="40" step="1" value="16">
+                        <div class="fxn-cs-presets" id="fxn-cs-radius-presets">
+                            <button type="button" class="fxn-cs-pill-btn" data-val="0">0 px (Острые)</button>
+                            <button type="button" class="fxn-cs-pill-btn" data-val="8">8 px</button>
+                            <button type="button" class="fxn-cs-pill-btn" data-val="16">16 px (Стандарт)</button>
+                            <button type="button" class="fxn-cs-pill-btn" data-val="24">24 px</button>
+                            <button type="button" class="fxn-cs-pill-btn" data-val="32">32 px (Круглые)</button>
+                        </div>
+                    </div>
+
+                    <!-- 2. Свечение / Тень -->
+                    <div class="fxn-cs-card">
+                        <div class="fxn-cs-row-between fxn-cs-row-clickable" id="fxn-cs-glow-row">
+                            <div class="fxn-cs-row-title">
+                                <span class="material-icons">auto_awesome</span>
+                                <div>
+                                    <span>Свечение / Тень</span>
+                                    <div class="fxn-cs-row-sub">Неоновая подсветка или глубокая объемная тень</div>
+                                </div>
+                            </div>
+                            <label class="fxn-mini-switch" for="fxn-cs-glow-toggle" style="cursor: pointer;">
+                                <input type="checkbox" id="fxn-cs-glow-toggle">
+                                <span class="fxn-mini-slider"></span>
+                            </label>
+                        </div>
+
+                        <!-- Выпадающая плашка настроек свечения / тени -->
+                        <div class="fxn-cs-subpanel fxn-hidden" id="fxn-cs-subpanel">
+                            <!-- Сегментированный переключатель режима -->
+                            <div class="fxn-cs-segmented">
+                                <button type="button" class="fxn-cs-mode-btn active" data-mode="glow" id="fxn-cs-mode-glow">
+                                    <span class="material-icons" style="font-size:16px;">flare</span> Неоновое свечение
+                                </button>
+                                <button type="button" class="fxn-cs-mode-btn" data-mode="shadow" id="fxn-cs-mode-shadow">
+                                    <span class="material-icons" style="font-size:16px;">layers</span> Объемная тень
+                                </button>
+                            </div>
+
+                            <!-- Цвет эффекта с кастомной палитрой Foxen -->
+                            <div class="fxn-cs-color-section">
+                                <div class="fxn-cs-row-between">
+                                    <span style="font-size:12px; font-weight:600; color:var(--fxn-text-main);">Цвет подсветки</span>
+                                    <button type="button" class="fxn-cs-color-btn" id="fxn-cs-custom-color-btn" title="Открыть кастомную палитру Foxen">
+                                        <span class="fxn-cs-color-swatch-dot" id="fxn-cs-color-swatch-dot" style="background:#A855F7;"></span>
+                                        <span class="fxn-cs-color-val" id="fxn-cs-color-val-label">#A855F7</span>
+                                        <span class="material-icons" style="font-size:15px; opacity:0.75;">colorize</span>
+                                    </button>
+                                </div>
+                                <!-- Быстрые пресеты цветов с идеальным выравниванием -->
+                                <div class="fxn-cs-quick-palette" id="fxn-cs-quick-palette">
+                                    <button type="button" class="fxn-cs-palette-chip active" style="background:#a855f7;" data-color="#a855f7" title="Фиолетовый"></button>
+                                    <button type="button" class="fxn-cs-palette-chip" style="background:#3b82f6;" data-color="#3b82f6" title="Синий"></button>
+                                    <button type="button" class="fxn-cs-palette-chip" style="background:#06b6d4;" data-color="#06b6d4" title="Бирюзовый"></button>
+                                    <button type="button" class="fxn-cs-palette-chip" style="background:#10b981;" data-color="#10b981" title="Изумрудный"></button>
+                                    <button type="button" class="fxn-cs-palette-chip" style="background:#f59e0b;" data-color="#f59e0b" title="Янтарный"></button>
+                                    <button type="button" class="fxn-cs-palette-chip" style="background:#ef4444;" data-color="#ef4444" title="Коралловый"></button>
+                                    <button type="button" class="fxn-cs-palette-chip" style="background:#ffffff; border:1px solid rgba(255,255,255,0.4);" data-color="#ffffff" title="Белый"></button>
+                                    <button type="button" class="fxn-cs-palette-chip" style="background:#000000; border:1px solid rgba(255,255,255,0.25);" data-color="#000000" title="Глубокий черный"></button>
+                                </div>
+                            </div>
+
+                            <!-- Сила / Blur -->
+                            <div>
+                                <div class="fxn-cs-row-between">
+                                    <span style="font-size:12px; font-weight:600; color:var(--fxn-text-main);">Сила свечения (Размытие)</span>
+                                    <span class="fxn-cs-badge" id="fxn-cs-blur-val">24 px</span>
+                                </div>
+                                <input type="range" class="fxn-cs-slider" id="fxn-cs-blur-slider" min="0" max="80" step="1" value="24">
+                            </div>
+
+                            <!-- Дальность / Spread -->
+                            <div>
+                                <div class="fxn-cs-row-between">
+                                    <span style="font-size:12px; font-weight:600; color:var(--fxn-text-main);">Дальность (Радиус охвата)</span>
+                                    <span class="fxn-cs-badge" id="fxn-cs-spread-val">0 px</span>
+                                </div>
+                                <input type="range" class="fxn-cs-slider" id="fxn-cs-spread-slider" min="-10" max="40" step="1" value="0">
+                            </div>
+
+                            <!-- Непрозрачность / Opacity -->
+                            <div>
+                                <div class="fxn-cs-row-between">
+                                    <span style="font-size:12px; font-weight:600; color:var(--fxn-text-main);">Яркость (Непрозрачность)</span>
+                                    <span class="fxn-cs-badge" id="fxn-cs-opacity-val">50 %</span>
+                                </div>
+                                <input type="range" class="fxn-cs-slider" id="fxn-cs-opacity-slider" min="10" max="100" step="1" value="50">
+                            </div>
+
+                            <!-- Живой интерактивный макет чата (Mock Chat) -->
+                            <div class="fxn-cs-mock-stage">
+                                <div class="fxn-cs-mock-window" id="fxn-cs-mock-window">
+                                    <div class="fxn-cs-mock-header">
+                                        <div class="fxn-cs-mock-dots">
+                                            <span class="fxn-cs-mock-dot red"></span>
+                                            <span class="fxn-cs-mock-dot yellow"></span>
+                                            <span class="fxn-cs-mock-dot green"></span>
+                                        </div>
+                                        <span class="fxn-cs-mock-title">Foxen Chat</span>
+                                        <div class="fxn-cs-mock-actions">
+                                            <span class="material-icons" style="font-size:13px; opacity:0.6;">tune</span>
+                                        </div>
+                                    </div>
+                                    <div class="fxn-cs-mock-body">
+                                        <div class="fxn-cs-mock-bubble in">
+                                            <span class="fxn-cs-mock-avatar"></span>
+                                            <div class="fxn-cs-mock-lines">
+                                                <div class="fxn-cs-mock-line" style="width: 75px;"></div>
+                                                <div class="fxn-cs-mock-line" style="width: 110px;"></div>
+                                            </div>
+                                        </div>
+                                        <div class="fxn-cs-mock-bubble out">
+                                            <div class="fxn-cs-mock-lines">
+                                                <div class="fxn-cs-mock-line out" style="width: 95px;"></div>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="foxen-modal-footer">
+                    <button type="button" class="btn btn-ghost" id="fxn-cs-reset-btn" style="padding: 8px 16px; font-size: 13px;">Сбросить</button>
+                    <button type="button" class="btn btn-solid" id="fxn-cs-save-btn" style="padding: 8px 22px; font-size: 13px;">Готово</button>
+                </div>
+            </div>
+        `;
+
+        document.body.appendChild(overlay);
+    }
+
+    let currentSettings = { ...DEFAULT_FOXEN_CHAT_STYLE };
+    try {
+        const stored = localStorage.getItem('foxen_chat_custom_style') || sessionStorage.getItem('foxen_chat_custom_style');
+        if (stored) currentSettings = { ...currentSettings, ...JSON.parse(stored) };
+    } catch (_) {}
+
+    const radiusSlider = overlay.querySelector('#fxn-cs-radius-slider');
+    const radiusVal = overlay.querySelector('#fxn-cs-radius-val');
+    const radiusPresets = overlay.querySelectorAll('#fxn-cs-radius-presets .fxn-cs-pill-btn');
+    const glowToggle = overlay.querySelector('#fxn-cs-glow-toggle');
+    const subpanel = overlay.querySelector('#fxn-cs-subpanel');
+    const modeGlowBtn = overlay.querySelector('#fxn-cs-mode-glow');
+    const modeShadowBtn = overlay.querySelector('#fxn-cs-mode-shadow');
+    const customColorBtn = overlay.querySelector('#fxn-cs-custom-color-btn');
+    const colorSwatchDot = overlay.querySelector('#fxn-cs-color-swatch-dot');
+    const colorValLabel = overlay.querySelector('#fxn-cs-color-val-label');
+    const colorChips = overlay.querySelectorAll('#fxn-cs-quick-palette .fxn-cs-palette-chip');
+    const blurSlider = overlay.querySelector('#fxn-cs-blur-slider');
+    const blurVal = overlay.querySelector('#fxn-cs-blur-val');
+    const spreadSlider = overlay.querySelector('#fxn-cs-spread-slider');
+    const spreadVal = overlay.querySelector('#fxn-cs-spread-val');
+    const opacitySlider = overlay.querySelector('#fxn-cs-opacity-slider');
+    const opacityVal = overlay.querySelector('#fxn-cs-opacity-val');
+    const mockWindow = overlay.querySelector('#fxn-cs-mock-window');
+    const modalBlurToggle = overlay.querySelector('#fxn-cs-modal-blur-toggle');
+    const resetBtn = overlay.querySelector('#fxn-cs-reset-btn');
+    const saveBtn = overlay.querySelector('#fxn-cs-save-btn');
+    const closeBtn = overlay.querySelector('#fxn-cs-close-btn');
+
+    let _persistDebounceTimer = null;
+    const persistAndNotify = (immediate = false) => {
+        applyFoxenChatCustomStyles(currentSettings);
+        try {
+            localStorage.setItem('foxen_chat_custom_style', JSON.stringify(currentSettings));
+            sessionStorage.setItem('foxen_chat_custom_style', JSON.stringify(currentSettings));
+        } catch (_) {}
+
+        const saveToExtStorage = () => {
+            const extApi = (typeof browser !== 'undefined' && browser?.storage) ? browser : (typeof chrome !== 'undefined' ? chrome : null);
+            if (extApi && extApi.storage?.local) {
+                try {
+                    extApi.storage.local.set({ foxen_chat_custom_style: currentSettings });
+                } catch (_) {}
+            }
+        };
+
+        if (immediate) {
+            clearTimeout(_persistDebounceTimer);
+            saveToExtStorage();
+        } else {
+            clearTimeout(_persistDebounceTimer);
+            _persistDebounceTimer = setTimeout(saveToExtStorage, 100);
+        }
+    };
+
+    const updateModalBackdrop = (blurEnabled) => {
+        const isEnabled = blurEnabled !== false;
+        overlay.classList.toggle('no-backdrop-blur', !isEnabled);
+        if (modalBlurToggle) modalBlurToggle.checked = isEnabled;
+    };
+
+    const updateUI = () => {
+        if (radiusSlider) radiusSlider.value = currentSettings.borderRadius;
+        if (radiusVal) radiusVal.textContent = `${currentSettings.borderRadius} px`;
+        radiusPresets.forEach(btn => {
+            btn.classList.toggle('active', parseInt(btn.dataset.val, 10) === currentSettings.borderRadius);
+        });
+
+        if (glowToggle) glowToggle.checked = !!currentSettings.glowEnabled;
+        if (subpanel) {
+            subpanel.classList.toggle('fxn-hidden', !currentSettings.glowEnabled);
+        }
+
+        const isGlow = currentSettings.glowMode !== 'shadow';
+        modeGlowBtn?.classList.toggle('active', isGlow);
+        modeShadowBtn?.classList.toggle('active', !isGlow);
+
+        const safeColor = (currentSettings.glowColor || '#a855f7').toUpperCase();
+        if (colorSwatchDot) colorSwatchDot.style.background = safeColor;
+        if (colorValLabel) colorValLabel.textContent = safeColor;
+
+        colorChips.forEach(chip => {
+            chip.classList.toggle('active', (chip.dataset.color || '').toLowerCase() === safeColor.toLowerCase());
+        });
+
+        if (blurSlider) blurSlider.value = currentSettings.glowBlur;
+        if (blurVal) blurVal.textContent = `${currentSettings.glowBlur} px`;
+
+        if (spreadSlider) spreadSlider.value = currentSettings.glowSpread;
+        if (spreadVal) spreadVal.textContent = `${currentSettings.glowSpread} px`;
+
+        if (opacitySlider) opacitySlider.value = currentSettings.glowOpacity;
+        if (opacityVal) opacityVal.textContent = `${currentSettings.glowOpacity} %`;
+
+        if (mockWindow) {
+            const previewRadius = Math.min(22, Math.max(0, Math.round(currentSettings.borderRadius * 0.75)));
+            mockWindow.style.borderRadius = `${previewRadius}px`;
+            if (currentSettings.glowEnabled) {
+                const shadow = computeChatShadow(currentSettings);
+                mockWindow.style.boxShadow = shadow;
+                const borderAlpha = Math.min(0.85, (currentSettings.glowOpacity / 100) * 0.75 + 0.15);
+                mockWindow.style.borderColor = hexToRgbaChat(currentSettings.glowColor, borderAlpha);
+            } else {
+                mockWindow.style.boxShadow = 'none';
+                mockWindow.style.borderColor = 'rgba(255, 255, 255, 0.12)';
+            }
+        }
+
+        updateModalBackdrop(currentSettings.modalBackdropBlur);
+        persistAndNotify(false);
+    };
+
+    // Safe per-event rebind to prevent listener clobbering
+    const rebind = (el, event, handler) => {
+        if (!el) return;
+        const key = '_fxnHandler_' + event;
+        if (el[key]) el.removeEventListener(event, el[key]);
+        el[key] = handler;
+        el.addEventListener(event, handler);
+    };
+
+    rebind(radiusSlider, 'input', (e) => {
+        currentSettings.borderRadius = parseInt(e.target.value, 10) || 0;
+        updateUI();
+    });
+
+    radiusPresets.forEach(btn => {
+        rebind(btn, 'click', (e) => {
+            e.preventDefault();
+            currentSettings.borderRadius = parseInt(btn.dataset.val, 10) || 0;
+            updateUI();
+        });
+    });
+
+    const toggleGlowState = (forcedVal) => {
+        const nextVal = (typeof forcedVal === 'boolean') ? forcedVal : !currentSettings.glowEnabled;
+        currentSettings.glowEnabled = nextVal;
+        if (glowToggle) {
+            glowToggle.checked = nextVal;
+        }
+        updateUI();
+    };
+
+    const glowRow = overlay.querySelector('#fxn-cs-glow-row');
+    rebind(glowRow, 'click', (e) => {
+        if (e.target.closest('.fxn-mini-switch')) {
+            return; // Let label/input change handler manage it
+        }
+        toggleGlowState();
+    });
+
+    rebind(glowToggle, 'change', (e) => {
+        toggleGlowState(e.target.checked);
+    });
+
+    rebind(modeGlowBtn, 'click', (e) => {
+        e.preventDefault();
+        currentSettings.glowMode = 'glow';
+        updateUI();
+    });
+
+    rebind(modeShadowBtn, 'click', (e) => {
+        e.preventDefault();
+        currentSettings.glowMode = 'shadow';
+        updateUI();
+    });
+
+    // Custom Foxen Pro Color Picker
+    rebind(customColorBtn, 'click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        if (typeof window.foxenOpenColorPicker === 'function') {
+            window.foxenOpenColorPicker(customColorBtn, currentSettings.glowColor, (newHex, isFinal) => {
+                currentSettings.glowColor = newHex;
+                updateUI();
+                if (isFinal) {
+                    persistAndNotify(true);
+                }
+            });
+        }
+    });
+
+    colorChips.forEach(chip => {
+        rebind(chip, 'click', (e) => {
+            e.preventDefault();
+            currentSettings.glowColor = chip.dataset.color;
+            updateUI();
+        });
+    });
+
+    rebind(blurSlider, 'input', (e) => {
+        currentSettings.glowBlur = parseInt(e.target.value, 10) || 0;
+        updateUI();
+    });
+
+    rebind(spreadSlider, 'input', (e) => {
+        currentSettings.glowSpread = parseInt(e.target.value, 10) || 0;
+        updateUI();
+    });
+
+    rebind(opacitySlider, 'input', (e) => {
+        currentSettings.glowOpacity = parseInt(e.target.value, 10) || 50;
+        updateUI();
+    });
+
+    rebind(modalBlurToggle, 'change', (e) => {
+        currentSettings.modalBackdropBlur = e.target.checked;
+        updateModalBackdrop(currentSettings.modalBackdropBlur);
+        persistAndNotify(true);
+    });
+
+    rebind(resetBtn, 'click', (e) => {
+        e.preventDefault();
+        currentSettings = { ...DEFAULT_FOXEN_CHAT_STYLE };
+        updateUI();
+        persistAndNotify(true);
+        if (typeof showNotification === 'function') {
+            showNotification('Настройки чата сброшены по умолчанию', false);
+        }
+    });
+
+    const closeModal = () => {
+        overlay.style.display = 'none';
+        document.querySelector('.fxn-pro-color-picker')?.remove();
+        document.removeEventListener('keydown', handleEsc);
+    };
+
+    const handleEsc = (e) => {
+        if (e.key === 'Escape') closeModal();
+    };
+
+    rebind(saveBtn, 'click', (e) => {
+        e.preventDefault();
+        persistAndNotify(true);
+        closeModal();
+        if (typeof showNotification === 'function') {
+            showNotification('Настройки чата сохранены', false);
+        }
+    });
+
+    rebind(closeBtn, 'click', (e) => {
+        e.preventDefault();
+        closeModal();
+    });
+
+    rebind(overlay, 'click', (e) => {
+        if (e.target === overlay) closeModal();
+    });
+
+    updateUI();
+    overlay.style.display = 'flex';
+    document.addEventListener('keydown', handleEsc);
+}
+
+// Initialize chat styles early and on DOM ready
+initFoxenChatCustomStyles();
+if (typeof document !== 'undefined' && document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', initFoxenChatCustomStyles);
 }

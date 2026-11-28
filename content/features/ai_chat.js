@@ -101,33 +101,46 @@ async function getAIProcessedText(text, type = "rewrite") {
 function setupProfanityChecker(chatTextarea, warningDiv) {
     if (!chatTextarea || !warningDiv) return;
 
-    warningDiv.addEventListener('click', () => {
-        const aiButton = document.getElementById('aiModeToggleBtn');
-        if (aiButton && !aiModeActive) {
-            aiButton.click();
-        }
-        warningDiv.style.display = 'none';
-    });
+    if (!warningDiv._fxnCheckerAttached) {
+        warningDiv._fxnCheckerAttached = true;
+        warningDiv.addEventListener('click', (e) => {
+            if (e.target.closest('#fxn-pw-close-btn') || e.target.closest('.fxn-pw-close-btn')) {
+                e.stopPropagation();
+                warningDiv.style.display = 'none';
+                warningDiv._fxnDismissed = true;
+            }
+        });
+    }
 
-    chatTextarea.addEventListener('input', () => {
-        if (aiModeActive) {
-            warningDiv.style.display = 'none';
-            return;
-        }
-        const hasProfanity = profanityRegex.test(chatTextarea.value);
-        warningDiv.style.display = hasProfanity ? 'block' : 'none';
-    });
+    if (!chatTextarea._fxnProfanityAttached) {
+        chatTextarea._fxnProfanityAttached = true;
+        chatTextarea.addEventListener('input', () => {
+            if (aiModeActive) {
+                warningDiv.style.display = 'none';
+                return;
+            }
+            const hasProfanity = profanityRegex.test(chatTextarea.value);
+            if (!hasProfanity) {
+                warningDiv._fxnDismissed = false;
+                warningDiv.style.display = 'none';
+            } else if (!warningDiv._fxnDismissed) {
+                warningDiv.style.display = 'flex';
+            }
+        });
+    }
 }
 
 function setupAIChatFeature() {
-    setupChatObserver(); // <--- ВЫЗЫВАЕМ ПУСТУЮ ФУНКЦИЮ, КОТОРАЯ НИЧЕГО НЕ ДЕЛАЕТ
+    setupChatObserver();
 
     const chatFormInputDiv = document.querySelector('.chat-form-input');
     const chatTextarea = chatFormInputDiv ? chatFormInputDiv.querySelector('textarea.form-control') : null;
-    const chatFormAttachDiv = document.querySelector('.chat-form-attach');
-    const chatForm = chatTextarea ? chatTextarea.closest('form') : null;
+    const chatForm = chatTextarea ? (chatTextarea.closest('form') || chatTextarea.closest('.chat-form')) : null;
+    const chatFormAttachDiv = document.querySelector(
+        '.chat-form .chat-form-attach:not(.fxn-ai-toggle-cell):not(.fxn-chat-translate-cell):not(.fxn-tpl-popover-cell)'
+    );
 
-    if (chatTextarea && chatFormAttachDiv && !document.getElementById('aiModeToggleBtn')) {
+    if (chatTextarea && !document.getElementById('aiModeToggleBtn')) {
         const cell = createElement('div', { class: 'chat-form-attach fxn-ai-toggle-cell' });
         const aiButton = createElement('button', {
             type: 'button',
@@ -141,8 +154,19 @@ function setupAIChatFeature() {
         aiButton.appendChild(_magicImg);
         cell.appendChild(aiButton);
 
-        if (chatFormAttachDiv.nextSibling) chatFormAttachDiv.parentNode.insertBefore(cell, chatFormAttachDiv.nextSibling);
-        else chatFormAttachDiv.parentNode.appendChild(cell);
+        // Порядок кнопок: Скрепка -> AI Режим -> Переводчик -> Отправить
+        const translateCell = chatForm ? (chatForm.querySelector('.fxn-chat-translate-cell') || document.getElementById('fxn-chat-translate-btn')?.closest('.chat-form-attach, .fxn-chat-translate-cell')) : document.querySelector('.fxn-chat-translate-cell');
+        const sendBtn = chatForm ? chatForm.querySelector('.chat-form-btn') : document.querySelector('.chat-form-btn');
+
+        if (translateCell && translateCell.parentNode) {
+            translateCell.parentNode.insertBefore(cell, translateCell);
+        } else if (chatFormAttachDiv && chatFormAttachDiv.parentNode) {
+            chatFormAttachDiv.parentNode.insertBefore(cell, chatFormAttachDiv.nextSibling);
+        } else if (sendBtn && sendBtn.parentNode) {
+            sendBtn.parentNode.insertBefore(cell, sendBtn);
+        } else if (chatForm) {
+            chatForm.appendChild(cell);
+        }
 
         aiButton.classList.toggle('active', aiModeActive);
         aiButton.title = aiModeActive ? 'AI Режим АКТИВЕН (Enter для генерации/отправки)' : 'AI Режим (Enter для генерации/отправки)';
@@ -155,7 +179,7 @@ function setupAIChatFeature() {
             if (aiModeActive) {
                 showNotification('AI режим активирован.');
                 const warningDiv = document.getElementById('foxenProfanityWarning');
-                if(warningDiv) warningDiv.style.display = 'none';
+                if (warningDiv) warningDiv.style.display = 'none';
             }
             else {
                 showNotification('AI режим отключен.');
@@ -190,17 +214,42 @@ function setupAIChatFeature() {
         });
 
         let profanityWarning = document.getElementById('foxenProfanityWarning');
+        const formEl = chatTextarea.closest('form');
+        const chatFormContainer = (formEl && formEl.closest('.chat-form')) || formEl;
+
         if (!profanityWarning) {
-            let buttonsContainer = document.querySelector('.chat-buttons-container');
-            if(!buttonsContainer) {
-                 buttonsContainer = document.createElement('div');
-                 buttonsContainer.className = 'chat-buttons-container';
-                 chatTextarea.parentElement.insertBefore(buttonsContainer, chatTextarea);
+            profanityWarning = createElement('div', {
+                id: 'foxenProfanityWarning',
+                class: 'foxen-profanity-warning',
+                role: 'alert',
+                'aria-live': 'polite'
+            });
+            profanityWarning.innerHTML = `
+                <div class="fxn-pw-inner">
+                    <div class="fxn-pw-left">
+                        <span class="material-icons fxn-pw-icon">warning_amber</span>
+                        <div class="fxn-pw-text">
+                            <span class="fxn-pw-title">Обнаружена резкость:</span>
+                            <span class="fxn-pw-desc">старайтесь общаться вежливо и соблюдать правила площадки</span>
+                        </div>
+                    </div>
+                    <button type="button" class="fxn-pw-close-btn" id="fxn-pw-close-btn" title="Закрыть оповещение" aria-label="Закрыть">
+                        <span class="material-icons" style="font-size: 16px;">close</span>
+                    </button>
+                </div>
+            `;
+
+            if (chatFormContainer && chatFormContainer.parentNode) {
+                chatFormContainer.parentNode.insertBefore(profanityWarning, chatFormContainer);
+            } else if (chatTextarea.parentElement) {
+                chatTextarea.parentElement.parentNode.insertBefore(profanityWarning, chatTextarea.parentElement);
             }
-            profanityWarning = createElement('div', { id: 'foxenProfanityWarning' });
-            profanityWarning.textContent = "Обнаружена грубость! Хотите это исправить с помощью AI? Нажмите сюда, чтобы включить AI-режим.";
-            chatTextarea.parentElement.insertBefore(profanityWarning, buttonsContainer);
-            setupProfanityChecker(chatTextarea, profanityWarning);
+        } else {
+            if (chatFormContainer && chatFormContainer.parentNode && profanityWarning.nextElementSibling !== chatFormContainer) {
+                chatFormContainer.parentNode.insertBefore(profanityWarning, chatFormContainer);
+            }
         }
+
+        setupProfanityChecker(chatTextarea, profanityWarning);
     }
 }

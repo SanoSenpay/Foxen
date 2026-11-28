@@ -41,6 +41,7 @@
     function installHeaderButton() {
         const controls = document.querySelector('.chat-header-controls');
         if (!controls) return;
+        if (controls.closest('.chat-promo')) return;
         if (controls.querySelector('.fxn-search-toggle')) return;
 
         const btn = document.createElement('button');

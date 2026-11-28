@@ -1505,25 +1505,29 @@ function parseOrderPageForDelivery(html) {
 function parseSupportTickets(html) {
     const doc = new DOMParser().parseFromString(html, 'text/html');
     const tickets = [];
-    doc.querySelectorAll('a.ticket-item').forEach(item => {
-        const href = item.getAttribute('href') || '';
-        const id = href.replace(/\/$/, '').split('/').pop();
-        const title = (item.querySelector('.col-12.mt-2') || item.querySelector('.col-12'))?.textContent.trim() || 'Заявка';
-        const date = item.querySelector('.text-secondary')?.textContent.trim() || '';
-        const badge = item.querySelector('.badge');
-        // Берём текст badge как есть (как на сайте: «Открыта», «Закрыта», «Решена»…),
-        // а если текста нет - определяем по цвету класса. Фильтр в UI сопоставляет
-        // статусы по основе слова, поэтому форма склонения роли не играет.
+    doc.querySelectorAll('a.ticket-item, .ticket-item, .ticket-list a[href*="/tickets/"]').forEach(item => {
+        const href = item.getAttribute('href') || item.querySelector('a')?.getAttribute('href') || '';
+        const m = href.match(/\/tickets\/(\d+)/);
+        const id = m ? m[1] : (href.replace(/\/$/, '').split('/').pop());
+        if (!id || !/^\d+$/.test(id)) return;
+
+        const titleEl = item.querySelector('.col-12.mt-2') || item.querySelector('.col-12') || item.querySelector('.ticket-title');
+        const title = (titleEl?.textContent || '').trim() || `Заявка #${id}`;
+
+        const dateEl = item.querySelector('.text-secondary, .ticket-date');
+        const date = (dateEl?.textContent || '').trim();
+
+        const badge = item.querySelector('.badge, [class*="badge"]');
         const badgeText = badge ? badge.textContent.trim() : '';
         const status = badgeText ? badgeText
             : !badge ? 'Неизвестен'
-            : badge.classList.contains('bg-danger') ? 'Открыт'
+            : badge.classList.contains('bg-danger') ? 'Открыта'
             : badge.classList.contains('bg-warning') ? 'В ожидании'
             : badge.classList.contains('bg-success') ? 'Решена'
-            : badge.classList.contains('bg-secondary') ? 'Закрыт'
+            : badge.classList.contains('bg-secondary') ? 'Закрыта'
             : 'Неизвестен';
-        // Используем числовой ID как ключ сортировки (больший ID = новее)
-        if (id && /^\d+$/.test(id)) tickets.push({ id, title, status, lastUpdate: date, sortKey: parseInt(id, 10) });
+
+        tickets.push({ id, title, status, lastUpdate: date, sortKey: parseInt(id, 10) });
     });
     return tickets;
 }
@@ -1605,14 +1609,94 @@ function parseSupportFormToken(html) {
     return doc.querySelector("input[name='ticket[_token]']")?.value || null;
 }
 
-function parseOrdersPage(html) {
+function parseSupportFormInfo(html) {
     const doc = new DOMParser().parseFromString(html, 'text/html');
-    const ids = new Set();
-    doc.querySelectorAll('a[href*="/orders/"]').forEach(a => {
-        const m = (a.getAttribute('href') || '').match(/\/orders\/([A-Z0-9]{8})/);
-        if (m) ids.add(m[1]);
+    const form = doc.querySelector("form[name='ticket']") || doc.querySelector("form:not([action='/search'])") || doc.querySelector("form");
+    const formAction = form?.getAttribute('action') || '';
+    const token = doc.querySelector("input[name='ticket[_token]']")?.value || null;
+    let csrfToken = null;
+    const bodyCfg = doc.body?.getAttribute('data-app-config');
+    if (bodyCfg) {
+        try { csrfToken = JSON.parse(bodyCfg)?.csrfToken; } catch (_) {}
+    }
+    return { formAction, token, csrfToken };
+}
+
+function parseOrdersPage(html, ageHours = 24) {
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    const ids = [];
+    const minAgeHours = Number(ageHours) > 0 ? Number(ageHours) : 24;
+    const minAgeMs = minAgeHours * 3600 * 1000;
+    const now = Date.now();
+
+    const rows = doc.querySelectorAll('.tc-item');
+    rows.forEach(row => {
+        const statusEl = row.querySelector('.tc-status, .tc-state');
+        const statusText = (statusEl?.textContent || '').trim().toLowerCase();
+
+        // 1. Проверяем, что заказ действительно НЕ подтверждён / ОПЛАЧЕН
+        const rowText = (row.textContent || '').toLowerCase();
+
+        // Исключаем закрытые, завершённые, отменённые, возвращённые или подтверждённые заказы
+        const isClosed = statusText.includes('закрыт') || 
+                         statusText.includes('заверш') || 
+                         statusText.includes('подтвержд') || 
+                         statusText.includes('возврат') || 
+                         statusText.includes('отмен') || 
+                         rowText.includes('закрыт') ||
+                         rowText.includes('завершен') ||
+                         rowText.includes('завершён') ||
+                         rowText.includes('подтвержден') ||
+                         rowText.includes('подтверждён') ||
+                         rowText.includes('возврат') ||
+                         rowText.includes('отменен') ||
+                         rowText.includes('отменён') ||
+                         row.classList.contains('warning');
+
+        if (isClosed) return;
+
+        // Оплаченные заказы на FunPay помечаются классом "info" или статусом "оплачен"
+        const isPaid = row.classList.contains('info') || 
+                       statusText.includes('оплачен') || 
+                       statusText.includes('не подтвержден') ||
+                       rowText.includes('оплачен');
+
+        if (!isPaid) return;
+
+        // 2. Проверяем возраст заказа (должен быть >= ageHours, по умолчанию 24 ч.)
+        const dtEl = row.querySelector('.tc-date-time');
+        let dateText = dtEl?.textContent?.trim() || '';
+        if (!dateText) {
+            const dateContainer = row.querySelector('.tc-date');
+            if (dateContainer) {
+                const clone = dateContainer.cloneNode(true);
+                clone.querySelectorAll('.tc-date-left, .tc-date-ago, .tc-date-passed').forEach(el => el.remove());
+                dateText = clone.textContent.trim();
+            }
+        }
+
+        if (dateText) {
+            const orderTs = parseFunPayDate(dateText);
+            const ageMs = now - orderTs;
+            // Если заказ моложе указанного возраста, пропускаем
+            if (ageMs < minAgeMs) return;
+        }
+
+        // 3. Извлекаем ID заказа (например #ABC12345)
+        const href = row.getAttribute('href') || row.querySelector('a')?.getAttribute('href') || '';
+        const m = href.match(/\/orders\/([A-Z0-9]{8})/i);
+        let orderId = m ? m[1].toUpperCase() : null;
+        if (!orderId) {
+            const orderText = row.querySelector('.tc-order')?.textContent?.trim().replace(/^#/, '');
+            if (orderText && /^[A-Z0-9]{8}$/i.test(orderText)) orderId = orderText.toUpperCase();
+        }
+
+        if (orderId && !ids.includes(orderId)) {
+            ids.push(orderId);
+        }
     });
-    return [...ids];
+
+    return ids;
 }
 
 // Detailed parse of the sales/orders list (used by Telegram notifications + /orders).
@@ -1772,7 +1856,7 @@ function parseUserProfileFull(html) {
         const style = photoEl.getAttribute('style') || photoEl.querySelector('.avatar-photo')?.getAttribute('style') || '';
         const m = style.match(/url\(([^)]+)\)/);
         if (m) out.avatar = m[1].replace(/['"]/g, '').replace(/&quot;/g, '').trim();
-        if (!out.avatar || out.avatar.includes('avatar.png')) {
+        if (!out.avatar || out.avatar.includes('layout/avatar.png')) {
             const img = photoEl.querySelector('img:not([src*="layout/avatar.png"])') || photoEl.querySelector('img');
             if (img) out.avatar = img.getAttribute('src') || '';
         }
@@ -1781,7 +1865,7 @@ function parseUserProfileFull(html) {
         if (out.avatar.startsWith('//')) out.avatar = 'https:' + out.avatar;
         else if (out.avatar.startsWith('/')) out.avatar = 'https://funpay.com' + out.avatar;
     }
-    if (out.avatar && /avatar\.png|default-avatar/i.test(out.avatar)) {
+    if (out.avatar && /(?:layout\/avatar\.png|default-avatar)/i.test(out.avatar)) {
         out.avatar = '';
     }
 
@@ -1922,8 +2006,11 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         case 'parseSupportFormToken':
             sendResponse(parseSupportFormToken(message.html));
             break;
+        case 'parseSupportFormInfo':
+            sendResponse(parseSupportFormInfo(message.html));
+            break;
         case 'parseOrdersPage':
-            sendResponse(parseOrdersPage(message.html));
+            sendResponse(parseOrdersPage(message.html, message.ageHours));
             break;
         case 'parseOrdersDetailed':
             sendResponse(parseOrdersDetailed(message.html));
@@ -1977,6 +2064,7 @@ const _fxnParsers = {
     parseSupportCategories,
     parseSupportFields,
     parseSupportFormToken,
+    parseSupportFormInfo,
     parseOrdersPage,
     parseOrdersDetailed,
     parseProfileInfo,

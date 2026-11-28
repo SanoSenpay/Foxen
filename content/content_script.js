@@ -697,6 +697,10 @@
             'enableCustomTheme'
         ]);
 
+        if (window.location.pathname.startsWith('/lots/') || window.location.pathname.startsWith('/chips/')) {
+            try { document.body.classList.add('fxn-lots-page'); } catch {}
+        }
+
         if (settings.enableRedesignedHomepage !== false) {
             await handleHomepageRedesign();
         } else {

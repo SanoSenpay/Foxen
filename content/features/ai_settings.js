@@ -69,12 +69,15 @@ async function initializeAISettings() {
         toggleKeyBtn.addEventListener('click', () => {
             const isHidden = apiKeyInput.type === 'password';
             apiKeyInput.type = isHidden ? 'text' : 'password';
+            const icon = toggleKeyBtn.querySelector('#fxnAIToggleKeyIcon, .material-symbols-rounded, .material-icons');
+            if (icon) {
+                icon.textContent = isHidden ? 'visibility_off' : 'visibility';
+            }
+            toggleKeyBtn.title = isHidden ? 'Скрыть ключ' : 'Показать ключ';
             const eyeOpen = toggleKeyBtn.querySelector('.eye-open');
             const eyeClosed = toggleKeyBtn.querySelector('.eye-closed');
-            if (eyeOpen && eyeClosed) {
-                eyeOpen.style.display = isHidden ? 'none' : 'inline-block';
-                eyeClosed.style.display = isHidden ? 'inline-block' : 'none';
-            }
+            if (eyeOpen) eyeOpen.style.setProperty('display', isHidden ? 'none' : 'inline-flex', 'important');
+            if (eyeClosed) eyeClosed.style.setProperty('display', isHidden ? 'inline-flex' : 'none', 'important');
         });
     }
 

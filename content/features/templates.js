@@ -579,10 +579,19 @@ async function addChatTemplateButtons() {
     await loadTemplateSettings();
     const chatInput = document.querySelector('.chat-form-input .form-control');
     if (!chatInput) return;
-    // Don't show buttons when no conversation is selected (placeholder state)
-    if (document.querySelector('.chat-not-selected') ||
+    // Don't show seller order templates in public category chats, promo ads, or when no conversation is selected
+    const isCategoryPage = window.location.pathname.startsWith('/lots/') ||
+        window.location.pathname.startsWith('/chips/') ||
+        !!chatInput.closest('.page-content:has(.showcase-filters), #content:has(.showcase-filters), .showcase, .showcase-filters') ||
+        (chatInput.placeholder && chatInput.placeholder.includes('запрещена'));
+    if (isCategoryPage ||
+        chatInput.closest('.chat-promo') ||
+        document.querySelector('.chat-not-selected') ||
         document.querySelector('.chat-empty-message') ||
-        !document.querySelector('.chat-header, .chat-full-header, .chat-message-list')) return;
+        !document.querySelector('.chat-header, .chat-full-header, .chat-message-list')) {
+        document.querySelectorAll('.chat-buttons-container, .foxen-template-sidebar').forEach(el => el.remove());
+        return;
+    }
 
     document.querySelectorAll('.chat-buttons-container, .foxen-template-sidebar').forEach(el => el.remove());
     // Remove any orphaned fixed preview tooltips left over from a previous render.
@@ -755,7 +764,9 @@ function setupTemplatePopover() {
     document.getElementById('fxn-tpl-popover-btn')?.remove();
     document.getElementById('fxn-tpl-popover')?.remove();
 
-    const attachBtn = document.querySelector('.chat-btn-image:not(.fxn-tpl-popover-btn)');
+    const attachBtn = document.querySelector(
+        '.chat-form .chat-form-attach:not(.fxn-chat-translate-cell):not(.fxn-ai-toggle-cell):not(.fxn-tpl-popover-cell) .chat-btn-image:not(.fxn-tpl-popover-btn):not(.fxn-chat-translate-btn):not(.fxn-ai-toggle-btn):not(#aiModeToggleBtn)'
+    );
     const attachWrap = attachBtn ? (attachBtn.closest('.chat-form-attach') || attachBtn.parentElement) : null;
     if (!attachWrap || !attachBtn) return;
 

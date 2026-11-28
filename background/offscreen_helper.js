@@ -47,6 +47,8 @@ export async function parseHtmlViaOffscreen(html, action, extra = {}) {
             return scope[action](html, extra.attributes, extra.attributePairs);
         } else if (action === 'parseBuyerHistory') {
             return scope[action](html, extra.buyerUserId);
+        } else if (action === 'parseOrdersPage') {
+            return scope[action](html, extra.ageHours);
         } else {
             return scope[action](html);
         }

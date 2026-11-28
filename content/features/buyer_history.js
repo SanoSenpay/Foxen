@@ -205,6 +205,7 @@ const FXN_CHAT_ICONS = {
 
 function attachChatMenuItems(chatHeader) {
     if (!chatHeader || chatHeader.dataset.fpHistAttached) return;
+    if (chatHeader.closest('.chat-promo')) return;
 
     const chatEl = chatHeader.closest(".chat") || chatHeader.parentElement?.closest(".chat");
     const buyerUserId = chatEl?.dataset?.user;

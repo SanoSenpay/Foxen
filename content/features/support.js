@@ -8,18 +8,43 @@ let _ticketPendingPayload = null;
 // ── helpers ───────────────────────────────────────────────────────────────────
 
 function _getUsername() {
-    // Primary: DOM element always present when logged in
-    const nameEl = document.querySelector('.user-link-name');
-    if (nameEl?.textContent.trim()) return nameEl.textContent.trim();
-    // Fallback: appData
+    // 1. Primary: data-app-data на <body> (всегда содержит данные текущего авторизованного профиля на FunPay)
     try {
-        const d = JSON.parse(document.body.dataset.appData || '{}');
-        const u = (Array.isArray(d) ? d[0] : d)?.userName;
-        if (u) return u;
+        const raw = document.body?.getAttribute('data-app-data') || document.body?.dataset?.appData;
+        if (raw) {
+            const parsed = JSON.parse(raw);
+            const d = Array.isArray(parsed) ? parsed[0] : parsed;
+            const u = (d?.userName || d?.username || '').trim();
+            if (u) return u;
+        }
     } catch (_) {}
-    // Fallback: header user link
-    const userDropdown = document.querySelector('.user-link');
-    if (userDropdown?.textContent.trim()) return userDropdown.textContent.trim();
+
+    // 2. Шапка FunPay (navbar): аватар/ссылка профиля текущего пользователя
+    // Ищем строго в navbar, чтобы не цеплять собеседников из чатов и пользователей из других блоков
+    const navSelectors = [
+        '.navbar-right a.user-link-dropdown .user-link-name',
+        '.navbar .user-link-dropdown .user-link-name',
+        'a.user-link-dropdown .user-link-name',
+        '.navbar-right .user-link-name',
+        '.nav-profile .user-link-name',
+        '.navbar a[href*="/users/"] .user-link-name',
+        '.profile-avatar-wrapper span',
+        '.profile-avatar-wrapper'
+    ];
+    for (const sel of navSelectors) {
+        const el = document.querySelector(sel);
+        const name = el?.textContent?.trim();
+        if (name) return name;
+    }
+
+    // 3. Fallback: window.appData
+    try {
+        if (typeof window !== 'undefined' && window.appData?.userName) {
+            const u = String(window.appData.userName).trim();
+            if (u) return u;
+        }
+    } catch (_) {}
+
     return '';
 }
 
@@ -210,14 +235,6 @@ async function _loadTickets() {
 
         // Грузим ВСЕ заявки в кэш, дальше фильтруем/сортируем локально.
         _allTickets = Array.isArray(tickets) ? tickets : [];
-
-        if (!_allTickets.length) {
-            const countEl = document.getElementById('fp-tickets-count');
-            if (countEl) countEl.textContent = '';
-            empty.style.display = 'block';
-            return;
-        }
-
         _applyTicketFilters();
     } catch (e) {
         loading.style.display = 'none';
@@ -230,9 +247,12 @@ async function _loadTickets() {
 function _openNewTicketPanel() {
     const panel = document.getElementById('fp-new-ticket-panel');
     if (!panel) return;
-    // Move panel to foxen-body so it covers the full popup content, not just the page div
-    const body = document.querySelector('.foxen-body');
-    if (body && panel.parentElement !== body) body.appendChild(panel);
+    const ticketsSection = document.getElementById('tickets');
+    if (ticketsSection) {
+        ticketsSection.classList.add('fxn-ticket-overlay-open', 'fxn-ticket-new-open');
+        const pBody = ticketsSection.querySelector('.panel-body');
+        if (pBody) pBody.scrollTop = 0;
+    }
     panel.style.display = 'flex';
     _loadCategoriesForForm();
 }
@@ -240,6 +260,13 @@ function _openNewTicketPanel() {
 function _closeNewTicketPanel() {
     const panel = document.getElementById('fp-new-ticket-panel');
     if (panel) panel.style.display = 'none';
+    const ticketsSection = document.getElementById('tickets');
+    if (ticketsSection) {
+        ticketsSection.classList.remove('fxn-ticket-new-open');
+        if (!ticketsSection.classList.contains('fxn-ticket-chat-open') && !ticketsSection.classList.contains('fxn-ticket-confirm-open')) {
+            ticketsSection.classList.remove('fxn-ticket-overlay-open');
+        }
+    }
 }
 
 async function _loadCategoriesForForm() {
@@ -439,80 +466,197 @@ function _renderFields(fields, container) {
 
 // ── confirm ───────────────────────────────────────────────────────────────────
 
-function _showConfirm(previewText, payload) {
-    _ticketPendingPayload = payload;
+function _showConfirm(options) {
+    let title = 'Проверка обращения перед отправкой';
+    let categoryName = '';
+    let metaInfo = [];
+    let message = '';
+    let payload = null;
+
+    if (typeof options === 'string') {
+        message = options;
+        payload = arguments[1] || null;
+    } else if (options && typeof options === 'object') {
+        title = options.title || title;
+        categoryName = options.categoryName || '';
+        metaInfo = options.metaInfo || [];
+        message = options.message || '';
+        payload = options.payload || null;
+    }
+
+    _ticketPendingPayload = payload || { message };
+    _ticketPendingPayload.message = message;
+
     const overlay = document.getElementById('fp-ticket-confirm-overlay');
     const textEl  = document.getElementById('fp-ticket-confirm-text');
+    const titleEl = document.getElementById('fp-ticket-confirm-title');
+    const metaEl  = document.getElementById('fp-ticket-confirm-meta');
+    const charsEl = document.getElementById('fp-ticket-confirm-chars');
+    const sendBtn = document.getElementById('fp-ticket-confirm-yes');
+
     if (!overlay || !textEl) return;
-    if (textEl.tagName === 'TEXTAREA' || textEl.tagName === 'INPUT') {
-        textEl.value = previewText;
-    } else {
-        textEl.textContent = previewText;
+
+    if (titleEl) titleEl.textContent = title;
+
+    if (metaEl) {
+        metaEl.innerHTML = '';
+        if (categoryName) {
+            const catChip = document.createElement('div');
+            catChip.style.cssText = 'display:inline-flex; align-items:center; gap:5px; padding:3px 8px; border-radius:6px; background:var(--fxn-accent-soft); color:var(--fxn-accent); font-weight:600; font-size:11.5px; border:1px solid var(--fxn-accent-border);';
+            catChip.innerHTML = `<span class="material-symbols-rounded" style="font-size:13px;">label</span><span>${categoryName}</span>`;
+            metaEl.appendChild(catChip);
+        }
+        if (Array.isArray(metaInfo)) {
+            metaInfo.forEach(m => {
+                if (!m || !m.value) return;
+                const chip = document.createElement('div');
+                chip.style.cssText = 'display:inline-flex; align-items:center; gap:4px; padding:3px 8px; border-radius:6px; background:rgba(255,255,255,0.05); color:var(--fxn-text-main); font-size:11.5px; border:1px solid var(--fxn-divider-color);';
+                chip.innerHTML = `<span style="color:var(--fxn-text-desc);">${m.label}:</span> <span style="font-weight:600;">${m.value}</span>`;
+                metaEl.appendChild(chip);
+            });
+        }
+        metaEl.style.display = metaEl.children.length ? 'flex' : 'none';
+    }
+
+    textEl.value = message;
+
+    const updateChars = () => {
+        if (charsEl) charsEl.textContent = `${textEl.value.length} симв.`;
+    };
+    updateChars();
+    textEl.oninput = updateChars;
+
+    if (sendBtn) {
+        sendBtn.disabled = false;
+        sendBtn.innerHTML = '<span class="material-symbols-rounded" style="font-size:17px;">send</span><span>Отправить в ТП</span>';
+    }
+
+    const ticketsSection = document.getElementById('tickets');
+    if (ticketsSection) {
+        ticketsSection.classList.add('fxn-ticket-overlay-open', 'fxn-ticket-confirm-open');
     }
     overlay.style.display = 'flex';
+    textEl.focus();
 }
 
 async function _sendPendingTicket() {
     const btn = document.getElementById('fp-ticket-confirm-yes');
     const textEl = document.getElementById('fp-ticket-confirm-text');
     if (!_ticketPendingPayload || !btn) return;
-    btn.disabled = true; btn.textContent = 'Отправка...';
+
+    let finalMessage = (textEl ? textEl.value : (_ticketPendingPayload.message || '')).trim();
+    if (!finalMessage) {
+        if (typeof showNotification === 'function') showNotification('Введите текст обращения', true);
+        textEl?.focus();
+        return;
+    }
+
+    btn.disabled = true;
+    btn.innerHTML = '<span class="material-symbols-rounded" style="animation:fxnSpin 1s linear infinite; font-size:17px;">sync</span><span>Отправка в ТП...</span>';
+
     const { categoryId, fieldValues } = _ticketPendingPayload;
-    
-    // Подхватываем отредактированный пользователем текст из textarea
-    let message = _ticketPendingPayload.message;
-    if (textEl && (textEl.tagName === 'TEXTAREA' || textEl.tagName === 'INPUT')) {
-        const edited = textEl.value.trim();
-        if (edited) message = edited;
+
+    const updatedFieldValues = { ...(fieldValues || {}) };
+    for (const k of Object.keys(updatedFieldValues)) {
+        if (k.includes('comment') || k.includes('body')) {
+            updatedFieldValues[k] = finalMessage;
+        }
     }
 
     try {
-        const res = await _msg('supportCreateTicket', { categoryId, fieldValues, message });
+        const res = await _msg('supportCreateTicket', {
+            categoryId,
+            fieldValues: updatedFieldValues,
+            message: finalMessage
+        });
+
         document.getElementById('fp-ticket-confirm-overlay').style.display = 'none';
         _ticketPendingPayload = null;
-        if (typeof showNotification === 'function') showNotification('Заявка отправлена' + (res.ticketId ? ' #' + res.ticketId : '') + ' ✓');
+        const ticketsSec = document.getElementById('tickets');
+        if (ticketsSec) {
+            ticketsSec.classList.remove('fxn-ticket-confirm-open');
+            if (!ticketsSec.classList.contains('fxn-ticket-chat-open') && !ticketsSec.classList.contains('fxn-ticket-new-open')) {
+                ticketsSec.classList.remove('fxn-ticket-overlay-open');
+            }
+        }
+
+        const ticketNum = res?.ticketId ? ` #${res.ticketId}` : '';
+        if (typeof showNotification === 'function') {
+            showNotification(`Заявка${ticketNum} успешно отправлена в службу поддержки! ✓`);
+        }
+
+        const container = document.querySelector('.foxen-page-content[data-page="tickets"]');
+        if (container) {
+            container.querySelectorAll('.fxn-tkt-segment-btn').forEach(b => {
+                b.classList.toggle('active', b.dataset.tktTab === 'my-tickets');
+            });
+            container.querySelectorAll('.fxn-tkt-pane').forEach(p => {
+                p.classList.toggle('active', p.dataset.tktPane === 'my-tickets');
+            });
+        }
+
         _loadTickets();
     } catch (e) {
-        btn.disabled = false; btn.textContent = 'Отправить в ТП';
-        if (typeof showNotification === 'function') showNotification('❌ ' + e.message, true);
+        btn.disabled = false;
+        btn.innerHTML = '<span class="material-symbols-rounded" style="font-size:17px;">send</span><span>Отправить в ТП</span>';
+        if (typeof showNotification === 'function') {
+            showNotification('❌ Ошибка отправки: ' + e.message, true);
+        }
     }
 }
 
 function _buildPreviewFromForm() {
     const catId   = document.getElementById('fp-ticket-cat-select')?.value;
     const catName = _ticketCategories.find(c => c.id === catId)?.name || catId;
-    const lines   = [`Категория: ${catName}`];
     const fv      = {};
+    const metaInfo = [];
+    let message = '';
+
     document.querySelectorAll('#fp-new-ticket-fields [data-field-id]').forEach(el => {
-        // radio-group: читаем выбранный radio внутри
+        const fieldName = el.dataset.fieldName || el.dataset.fieldId;
+        const fid = el.dataset.fieldId;
+
         if (el.dataset.fieldType === 'radio-group') {
             const checked = el.querySelector('input[type=radio]:checked');
             if (checked) {
-                fv[el.dataset.fieldId] = checked.value;
-                const label = el.querySelector(`label[for="${checked.id}"] span`)?.textContent || checked.value;
-                lines.push(`  ${el.dataset.fieldId}: ${label}`);
+                fv[fid] = checked.value;
+                const label = el.querySelector(`.fp-radio-row input[value="${checked.value}"] ~ span`)?.textContent || checked.value;
+                metaInfo.push({ label: fieldName, value: label });
             }
             return;
         }
-        if (el.value) {
-            fv[el.dataset.fieldId] = el.value;
-            lines.push(`  ${el.dataset.fieldName || el.dataset.fieldId}: ${el.value}`);
+
+        const val = el.value?.trim() || '';
+        if (val) {
+            fv[fid] = val;
+            if (fid.includes('comment') || el.tagName === 'TEXTAREA') {
+                message = val;
+            } else {
+                metaInfo.push({ label: fieldName, value: val });
+            }
         }
     });
-    const msgEl = document.querySelector('#fp-new-ticket-fields textarea[data-field-id]');
-    const msg   = msgEl?.value?.trim() || '';
-    lines.push('', 'Сообщение:', msg);
-    return { preview: lines.join('\n'), fieldValues: fv, message: msg, categoryId: catId };
+
+    if (!message) {
+        const msgEl = document.querySelector('#fp-new-ticket-fields textarea');
+        if (msgEl?.value?.trim()) message = msgEl.value.trim();
+    }
+
+    return {
+        categoryId: catId,
+        categoryName: catName,
+        metaInfo: metaInfo,
+        fieldValues: fv,
+        message: message
+    };
 }
 
 // ── auto ticket ───────────────────────────────────────────────────────────────
 
 const DEFAULT_AUTO_TICKET_TEMPLATE = `Здравствуйте, служба поддержки FunPay!
 
-Прошу вас подтвердить следующие выполненные заказы, так как покупатели не нажимают подтверждение более {hours} ч. и не выходят на связь:
+Прошу вас подтвердить следующие выполненные заказы, так как покупатели не подтверждают завершение более {hours} ч.:
 {orders_bullet}
-
-Все обязательства по заказам с моей стороны выполнены полностью и вовремя, претензий или жалоб от покупателей в диалогах не поступало.
 
 Заранее спасибо за помощь!
 С уважением, {username}.`;
@@ -520,7 +664,7 @@ const DEFAULT_AUTO_TICKET_TEMPLATE = `Здравствуйте, служба п�
 function _renderTicketTemplate(templateText, selectedIds, ageHours, username) {
     const rawTpl = (templateText && templateText.trim()) ? templateText : DEFAULT_AUTO_TICKET_TEMPLATE;
     const ordersStr = selectedIds.map(id => `#${id}`).join(', ');
-    const bulletList = selectedIds.map(id => `• Заказ #${id}: товар передан, претензий от покупателя нет.`).join('\n');
+    const bulletList = selectedIds.map(id => `• Заказ #${id}`).join('\n');
     const now = new Date();
     const dateStr = now.toLocaleDateString('ru-RU');
     const timeStr = now.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
@@ -540,10 +684,13 @@ let _lastFoundOrders = [];
 function _prepareAutoTicketPreview() {
     const checkedBoxes = document.querySelectorAll('#fp-auto-ticket-orders-list input[type="checkbox"]:checked');
     let selectedIds = Array.from(checkedBoxes).map(cb => cb.value);
-    if (!selectedIds.length) {
+    if (!selectedIds.length && _lastFoundOrders.length) {
         selectedIds = _lastFoundOrders.slice(0, 5);
     }
-    if (!selectedIds.length) return;
+    if (!selectedIds.length) {
+        if (typeof showNotification === 'function') showNotification('Выберите хотя бы один заказ', true);
+        return;
+    }
 
     const ageHours  = parseInt(document.getElementById('fp-ticket-age-hours')?.value  || '24', 10);
     const customTpl = document.getElementById('fp-ticket-custom-template')?.value || '';
@@ -559,7 +706,22 @@ function _prepareAutoTicketPreview() {
         'ticket[fields][5]': '201'
     };
 
-    _showConfirm(message, { categoryId: '1', fieldValues: fv, message });
+    _showConfirm({
+        title: 'Авто-подтверждение заказов',
+        categoryName: 'Подтверждение сделок (24+ ч.)',
+        metaInfo: [
+            { label: 'Заказы', value: selectedIds.map(id => '#' + id).join(', ') },
+            { label: 'Продавец', value: username || 'Текущий аккаунт' },
+            { label: 'Количество', value: `${selectedIds.length} шт.` }
+        ],
+        message: message,
+        payload: {
+            categoryId: '1',
+            fieldValues: fv,
+            message: message,
+            selectedOrderIds: selectedIds
+        }
+    });
 }
 
 async function _buildAndConfirmAutoTicket() {
@@ -581,6 +743,9 @@ async function _buildAndConfirmAutoTicket() {
             const ordersBox = document.getElementById('fp-auto-ticket-orders-box');
             if (ordersBox) ordersBox.style.display = 'none';
             if (ordersLabel) ordersLabel.style.display = 'none';
+            if (typeof showNotification === 'function') {
+                showNotification('Неподтверждённых заказов не найдено');
+            }
             return;
         }
 
@@ -592,6 +757,7 @@ async function _buildAndConfirmAutoTicket() {
             orderIds.forEach(id => {
                 const item = document.createElement('label');
                 item.className = 'fxn-auto-order-item';
+                item.style.cssText = 'display:flex; align-items:center; gap:8px; padding:6px 10px; border-radius:8px; background:rgba(255,255,255,0.03); border:1px solid var(--fxn-divider-color); cursor:pointer;';
                 item.innerHTML = `
                     <input type="checkbox" value="${id}" checked style="accent-color:var(--fxn-accent); width:16px; height:16px; cursor:pointer;">
                     <span style="font-weight:600; color:var(--fxn-text-main); font-size:13px; font-family:var(--fxn-font-mono);">#${id}</span>
@@ -603,16 +769,19 @@ async function _buildAndConfirmAutoTicket() {
             if (ordersLabel) ordersLabel.style.display = 'flex';
         }
 
+        if (statusEl) statusEl.textContent = `Найдено заказов: ${orderIds.length}. Открываем предварительный просмотр...`;
         _prepareAutoTicketPreview();
     } catch (e) {
         if (statusEl) statusEl.textContent = '❌ ' + e.message;
         if (ordersLabel) ordersLabel.style.display = 'none';
+        if (typeof showNotification === 'function') {
+            showNotification('❌ Ошибка поиска заказов: ' + e.message, true);
+        }
     } finally {
         btn.disabled = false;
         btn.innerHTML = '<span class="material-symbols-rounded">search_check</span><span>Собрать и подготовить</span>';
     }
 }
-
 
 // ── ticket detail ─────────────────────────────────────────────────────────────
 
@@ -717,6 +886,13 @@ function _renderBubble(c, myUsername) {
 
 async function _openTicket(ticketId) {
     _currentTicketId = ticketId;
+
+    const ticketsSection = document.getElementById('tickets');
+    if (ticketsSection) {
+        ticketsSection.classList.add('fxn-ticket-overlay-open', 'fxn-ticket-chat-open');
+        const pBody = ticketsSection.querySelector('.panel-body');
+        if (pBody) pBody.scrollTop = 0;
+    }
 
     const panel = document.getElementById('fp-ticket-detail-panel');
     if (!panel) return;
@@ -837,9 +1013,16 @@ function initTicketsTab() {
             }
             const custArea = document.getElementById('fp-ticket-custom-template');
             if (custArea) {
-                custArea.value = (typeof res?.fpTicketCustomTpl === 'string' && res.fpTicketCustomTpl.trim())
-                    ? res.fpTicketCustomTpl
-                    : DEFAULT_AUTO_TICKET_TEMPLATE;
+                let saved = res?.fpTicketCustomTpl;
+                if (typeof saved === 'string' && saved.trim()) {
+                    if (saved.includes('претензий') || saved.includes('жалоб')) {
+                        saved = DEFAULT_AUTO_TICKET_TEMPLATE;
+                        try { chrome.storage?.local?.set({ fpTicketCustomTpl: DEFAULT_AUTO_TICKET_TEMPLATE }); } catch (_) {}
+                    }
+                    custArea.value = saved;
+                } else {
+                    custArea.value = DEFAULT_AUTO_TICKET_TEMPLATE;
+                }
             }
         });
     }
@@ -896,29 +1079,77 @@ function initTicketsTab() {
     });
 
     // Button actions
-    document.getElementById('fp-ticket-refresh-btn')   ?.addEventListener('click', _loadTickets);
+        const refreshBtn = document.getElementById('fp-ticket-refresh-btn');
+    refreshBtn?.addEventListener('click', () => {
+        const icon = refreshBtn.querySelector('.material-symbols-rounded');
+        if (icon) icon.style.animation = 'fxnSpin 0.7s linear infinite';
+        _loadTickets().finally(() => {
+            if (icon) icon.style.animation = '';
+        });
+    });
+
     document.getElementById('fp-send-auto-ticket-btn') ?.addEventListener('click', _buildAndConfirmAutoTicket);
     document.getElementById('fp-create-ticket-btn')    ?.addEventListener('click', _openNewTicketPanel);
     document.getElementById('fp-new-ticket-close')     ?.addEventListener('click', _closeNewTicketPanel);
-    document.getElementById('fp-ticket-confirm-no')    ?.addEventListener('click', () => {
-        document.getElementById('fp-ticket-confirm-overlay').style.display = 'none';
+
+    const closeConfirm = () => {
+        const overlay = document.getElementById('fp-ticket-confirm-overlay');
+        if (overlay) overlay.style.display = 'none';
         _ticketPendingPayload = null;
-    });
+        const ticketsSection = document.getElementById('tickets');
+        if (ticketsSection) {
+            ticketsSection.classList.remove('fxn-ticket-confirm-open');
+            if (!ticketsSection.classList.contains('fxn-ticket-chat-open') && !ticketsSection.classList.contains('fxn-ticket-new-open')) {
+                ticketsSection.classList.remove('fxn-ticket-overlay-open');
+            }
+        }
+    };
+
+    document.getElementById('fp-ticket-confirm-no')?.addEventListener('click', closeConfirm);
+    document.getElementById('fp-ticket-confirm-close-btn')?.addEventListener('click', closeConfirm);
     document.getElementById('fp-ticket-confirm-yes')?.addEventListener('click', _sendPendingTicket);
-    document.getElementById('fp-new-ticket-submit')?.addEventListener('click', () => {
-        const catId = document.getElementById('fp-ticket-cat-select')?.value;
-        if (!catId) { if (typeof showNotification === 'function') showNotification('Выберите категорию', true); return; }
-        const { preview, fieldValues, message, categoryId } = _buildPreviewFromForm();
-        if (!message) { if (typeof showNotification === 'function') showNotification('Введите сообщение', true); return; }
-        _closeNewTicketPanel();
-        _showConfirm(preview, { categoryId, fieldValues, message });
+
+    // Ctrl+Enter inside confirmation textarea sends the ticket
+    document.getElementById('fp-ticket-confirm-text')?.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+            e.preventDefault();
+            _sendPendingTicket();
+        }
     });
 
-    document.getElementById('fp-ticket-detail-back')?.addEventListener('click', (e) => {
+    document.getElementById('fp-new-ticket-submit')?.addEventListener('click', () => {
+        const catId = document.getElementById('fp-ticket-cat-select')?.value;
+        if (!catId) {
+            if (typeof showNotification === 'function') showNotification('Выберите категорию', true);
+            return;
+        }
+        const { categoryId, categoryName, metaInfo, fieldValues, message } = _buildPreviewFromForm();
+        if (!message) {
+            if (typeof showNotification === 'function') showNotification('Введите текст сообщения в заявке', true);
+            return;
+        }
+        _closeNewTicketPanel();
+        _showConfirm({
+            title: 'Новое обращение в техподдержку',
+            categoryName: categoryName,
+            metaInfo: metaInfo,
+            message: message,
+            payload: { categoryId, fieldValues, message }
+        });
+    });
+
+document.getElementById('fp-ticket-detail-back')?.addEventListener('click', (e) => {
         e.preventDefault();
         e.stopPropagation();
         const panel = document.getElementById('fp-ticket-detail-panel');
         if (panel) panel.style.display = 'none';
+        const ticketsSection = document.getElementById('tickets');
+        if (ticketsSection) {
+            ticketsSection.classList.remove('fxn-ticket-chat-open');
+            if (!ticketsSection.classList.contains('fxn-ticket-new-open') && !ticketsSection.classList.contains('fxn-ticket-confirm-open')) {
+                ticketsSection.classList.remove('fxn-ticket-overlay-open');
+            }
+        }
         _currentTicketId = null;
     });
 
@@ -935,6 +1166,13 @@ function initTicketsTab() {
                 if (typeof showNotification === 'function') showNotification('Заявка #' + _currentTicketId + ' закрыта');
                 const panel = document.getElementById('fp-ticket-detail-panel');
                 if (panel) panel.style.display = 'none';
+                const ticketsSection = document.getElementById('tickets');
+                if (ticketsSection) {
+                    ticketsSection.classList.remove('fxn-ticket-chat-open');
+                    if (!ticketsSection.classList.contains('fxn-ticket-new-open') && !ticketsSection.classList.contains('fxn-ticket-confirm-open')) {
+                        ticketsSection.classList.remove('fxn-ticket-overlay-open');
+                    }
+                }
                 _currentTicketId = null;
                 _loadTickets();
             } else {

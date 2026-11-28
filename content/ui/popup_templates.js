@@ -113,15 +113,6 @@ function getMainPopupHTML() {
                 </div>
             </nav>
             <main class="foxen-content">
-                <div class="foxen-page-content" data-page="news">
-                    <div class="fxn-news-topbar">
-                        <h3>Новости & Чейнджлог</h3>
-                        <button id="fxnNewsRefreshBtn" class="btn btn-default fxn-news-refresh-btn" title="Обновить новости">
-                            <span class="material-symbols-rounded" style="font-size:18px;">refresh</span>
-                        </button>
-                    </div>
-                    <div id="fxnNewsList" class="fxn-news-feed-list"></div>
-                </div>
                 <div class="foxen-page-content active" data-page="general">
                     <div class="fxn-page-header">
                         <div class="fxn-page-icon-badge">
@@ -885,7 +876,7 @@ function getMainPopupHTML() {
                     </div>
 
                     <!-- Confirm Overlay -->
-                    <div id="fp-ticket-confirm-overlay" style="display:none;position:absolute;inset:0;background:var(--fxn-content-color, rgba(15, 16, 22, 0.96));backdrop-filter:blur(var(--fxn-glass-blur, 16px)) saturate(160%);-webkit-backdrop-filter:blur(var(--fxn-glass-blur, 16px)) saturate(160%);z-index:30;border-radius:var(--fxn-radius-lg, 16px);border:1px solid var(--fxn-border-color, rgba(255,255,255,0.08));padding:20px;box-sizing:border-box;flex-direction:column;gap:12px;">
+                    <div id="fp-ticket-confirm-overlay" style="display:none;position:absolute;inset:0;background:#131418;z-index:50;border-radius:var(--fxn-radius-lg, 16px);border:1px solid var(--fxn-border-color, rgba(255,255,255,0.08));padding:20px;box-sizing:border-box;flex-direction:column;gap:12px;">
                         <div style="font-weight:600;font-size:15px;letter-spacing:-0.01em;color:var(--fxn-text-main, #ffffff);">Проверьте заявку перед отправкой</div>
                         <div style="font-size:12px;color:var(--fxn-text-desc, #94a3b8);">Этот текст будет отправлен напрямую в техподдержку FunPay:</div>
                         <div id="fp-ticket-confirm-text" style="background:var(--fxn-card-color, rgba(255,255,255,0.03));border:1px solid var(--fxn-card-border, rgba(255,255,255,0.08));border-radius:var(--fxn-radius-sm, 10px);padding:12px;font-size:13px;color:var(--fxn-text-main, #f4f4f3);white-space:pre-wrap;flex:1;overflow-y:auto;min-height:80px;max-height:180px;line-height:1.5;"></div>
@@ -896,7 +887,7 @@ function getMainPopupHTML() {
                     </div>
 
                     <!-- New ticket panel -->
-                    <div id="fp-new-ticket-panel" style="display:none;position:absolute;inset:0;background:var(--fxn-content-color, #111216);backdrop-filter:blur(var(--fxn-glass-blur, 16px)) saturate(160%);-webkit-backdrop-filter:blur(var(--fxn-glass-blur, 16px)) saturate(160%);z-index:25;border-radius:var(--fxn-radius-lg, 16px);box-sizing:border-box;flex-direction:column;overflow:hidden;border:1px solid var(--fxn-border-color, rgba(255,255,255,0.08));">
+                    <div id="fp-new-ticket-panel" style="display:none;position:absolute;inset:0;background:#131418;z-index:50;border-radius:var(--fxn-radius-lg, 16px);box-sizing:border-box;flex-direction:column;overflow:hidden;border:1px solid var(--fxn-border-color, rgba(255,255,255,0.08));">
                         <div style="display:flex;align-items:center;justify-content:space-between;padding:14px 16px;border-bottom:1px solid var(--fxn-divider-color, rgba(255,255,255,0.06));flex-shrink:0;">
                             <span style="font-weight:600;font-size:15px;letter-spacing:-0.01em;color:var(--fxn-text-main, #ffffff);">Новая заявка в ТП</span>
                             <button id="fp-new-ticket-close" style="width:26px;height:26px;border-radius:50%;border:1px solid var(--fxn-card-border, rgba(255,255,255,0.1));background:var(--fxn-card-color, rgba(255,255,255,0.05));color:var(--fxn-text-desc, #94a3b8);cursor:pointer;font-size:13px;display:flex;align-items:center;justify-content:center;transition:all 0.15s cubic-bezier(0.16, 1, 0.3, 1);">✕</button>

@@ -45,6 +45,11 @@ export function fxnGetAllCookies(details) {
 export function fxnSetCookie(details) {
     return new Promise((resolve) => {
         try {
+            // Защита от вылета: golden_key ВСЕГДА должен иметь expirationDate,
+            // иначе кука становится сессионной и удаляется при перезапуске браузера.
+            if (details && details.name === 'golden_key' && !details.expirationDate) {
+                details.expirationDate = Math.floor(Date.now() / 1000) + (365 * 24 * 60 * 60);
+            }
             if (typeof browser !== 'undefined' && browser.cookies && browser.cookies.set) {
                 const p = browser.cookies.set(details);
                 if (p && typeof p.then === 'function') {

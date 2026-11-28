@@ -503,6 +503,62 @@
         });
     }
 
+    function cacheDashboardStats(txns) {
+        try {
+            // 1. Balance from header
+            const headerSmall = document.querySelector('.page-header small, h1 small, .balances-value, .page-header h1, h1.page-header, h1');
+            if (headerSmall && headerSmall.textContent.trim()) {
+                let text = headerSmall.textContent.replace(/<[^>]+>/g, ' ');
+                text = text.replace(/^(?:Финансы|Finance|Баланс|Balance)\s*[·•–—:]?\s*/i, '').trim();
+                text = text.replace(/\b(?:Финансы|Finance|Баланс|Balance)\b/gi, '').trim();
+
+                const matches = text.match(/(?:[\d\s.,]+(?:\s*[$€₽]|(?:\s*(?:RUB|USD|EUR|руб))))|(?:(?:[$€₽]|(?:(?:RUB|USD|EUR))\s*)[\d\s.,]+)/gi);
+                let cleaned = '';
+                if (matches && matches.length) {
+                    cleaned = matches.map(m => m.trim().replace(/\s+/g, ' ')).filter(Boolean).join(' · ');
+                } else {
+                    cleaned = text.split(/[·•|\n\r]+/).map(p => p.trim()).filter(Boolean).join(' · ');
+                }
+                if (cleaned) {
+                    chrome.storage.local.set({ foxen_cached_balance: cleaned });
+                }
+            }
+
+            // 2. Sales stats from transactions
+            if (Array.isArray(txns) && txns.length > 0) {
+                const orderTxns = txns.filter(t => t.type === 'order' && t.status === 'complete' && (typeof t.signed === 'number' ? t.signed > 0 : true));
+                if (orderTxns.length > 0) {
+                    const rev = {};
+                    for (const t of orderTxns) {
+                        let cur = normCur(t.currency);
+                        let val = 0;
+                        if (typeof t.signed === 'number' && !isNaN(t.signed)) {
+                            val = t.signed > 0 ? t.signed : 0;
+                        } else if (typeof t.amount === 'number' && !isNaN(t.amount)) {
+                            val = t.amount > 0 ? t.amount : 0;
+                        } else if (t.amount) {
+                            val = parseFloat(String(t.amount).replace(/[^\d.,]/g, '').replace(',', '.')) || 0;
+                        }
+                        if (val > 0) {
+                            rev[cur] = (rev[cur] || 0) + val;
+                        }
+                    }
+                    const revEntries = Object.entries(rev).filter(([_, v]) => v > 0);
+                    revEntries.sort((a, b) => (a[0] === 'RUB' ? -1 : b[0] === 'RUB' ? 1 : 0));
+                    const revStr = revEntries.map(([c, v]) => {
+                        const formatted = v % 1 === 0 ? v.toLocaleString('ru-RU') : (Math.round(v * 100) / 100).toLocaleString('ru-RU');
+                        return formatted + ' ' + (SYM[c] || c);
+                    }).join(' · ') || '0 ₽';
+                    chrome.storage.local.set({
+                        foxen_cached_sales_stat: {
+                            count: orderTxns.length,
+                            revenue: revStr
+                        }
+                    });
+                }
+            }
+        } catch (_) {}
+    }
     function showLoading() {
         const host = document.getElementById('fxn-fin-root');
         if (host) host.innerHTML = `<div class="fxn-fin-loading"><div class="fxn-fin-spin"></div>

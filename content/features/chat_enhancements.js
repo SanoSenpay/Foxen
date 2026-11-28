@@ -274,6 +274,51 @@
 
     window.fxnApplyHiddenDialogs = applyHiddenDialogs;
 
+    
+    function initAffixChatPositionSync() {
+        if (!window.location.pathname.includes('/users/')) return;
+
+        function syncAffix() {
+            const chat = document.querySelector('.chat.affix, .chat.chat-float.affix');
+            if (chat && chat.parentElement) {
+                const colW = chat.parentElement.clientWidth;
+                if (colW > 150) {
+                    chat.style.setProperty('width', colW + 'px', 'important');
+                }
+                const isBottom = document.documentElement.classList.contains('fxn-header-bottom') ||
+                                 document.body.classList.contains('fxn-header-bottom');
+                if (isBottom) {
+                    chat.style.setProperty('top', '16px', 'important');
+                } else {
+                    const header = document.querySelector('#header, .navbar-default');
+                    const hHeight = header ? Math.round(header.getBoundingClientRect().height) : 54;
+                    chat.style.setProperty('top', (hHeight + 12) + 'px', 'important');
+                }
+            } else {
+                const staticChat = document.querySelector('.chat:not(.affix)');
+                if (staticChat && staticChat.style.width && !staticChat.classList.contains('chat-full')) {
+                    staticChat.style.removeProperty('width');
+                    staticChat.style.removeProperty('top');
+                }
+            }
+        }
+
+        window.addEventListener('scroll', syncAffix, { passive: true });
+        window.addEventListener('resize', syncAffix, { passive: true });
+        const chatEl = document.querySelector('.chat');
+        if (chatEl) {
+            const mo = new MutationObserver((mutations) => {
+                for (const m of mutations) {
+                    if (m.type === 'attributes' && m.attributeName === 'class') {
+                        syncAffix();
+                        break;
+                    }
+                }
+            });
+            mo.observe(chatEl, { attributes: true, attributeFilter: ['class'] });
+        }
+    }
+
     function init() {
         initCtrlEnterSend();
         loadClearedState().then(() => { applyHiddenDialogs(); });
@@ -288,6 +333,7 @@
             scrollChatToBottom();
             applyHiddenDialogs();
         }
+        initAffixChatPositionSync();
 
         // Watch for chat form appearing (SPA routing)
         const root = document.getElementById('content') || document.body;

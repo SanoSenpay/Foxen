@@ -30,6 +30,9 @@ package-lock.json
 dist/
 build/
 web-ext-artifacts/
+manifest.chrome.json
+manifest.firefox.json
+manifests/
 out/
 *.zip
 *.xpi
@@ -133,6 +136,9 @@ desktop.ini
 dist/
 build/
 web-ext-artifacts/
+manifest.chrome.json
+manifest.firefox.json
+manifests/
 
 other_assets/
 
@@ -143,3 +149,5 @@ check-git.js
 scripts/*
 !scripts/sync_effects.js
 
+
+backup/
