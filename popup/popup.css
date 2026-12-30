@@ -91,6 +91,7 @@ header {
 }
 
 .status-dot.online  { background: #10b981; box-shadow: 0 0 6px rgba(16, 185, 129, 0.5); }
+.status-dot.warning { background: #f59e0b; box-shadow: 0 0 6px rgba(245, 158, 11, 0.5); }
 .status-dot.offline { background: #ef4444; }
 
 /* ─── Main ──────────────────────────────────────────────────────── */
@@ -98,6 +99,57 @@ main {
     padding: 16px;
     background: #0c0c0d;
 }
+
+.perm-banner {
+    background: rgba(245, 158, 11, 0.10);
+    border: 1px solid rgba(245, 158, 11, 0.35);
+    border-radius: 12px;
+    padding: 12px;
+    margin-bottom: 12px;
+}
+
+.perm-banner-title {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12.5px;
+    font-weight: 600;
+    color: #fbbf24;
+    margin-bottom: 6px;
+}
+
+.perm-banner-title .material-symbols-rounded {
+    font-size: 16px;
+    color: #f59e0b;
+}
+
+.perm-banner-text {
+    font-size: 11.5px;
+    line-height: 1.45;
+    color: #d4d4d8;
+    margin-bottom: 10px;
+}
+
+.perm-grant-btn {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    width: 100%;
+    padding: 8px 10px;
+    background: #f59e0b;
+    color: #0c0c0d;
+    border: none;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: opacity 0.15s, transform 0.1s;
+}
+
+.perm-grant-btn:hover { opacity: 0.92; }
+.perm-grant-btn:active { transform: scale(0.98); }
+.perm-grant-btn .material-symbols-rounded { font-size: 15px; }
 
 .instruction-text {
     font-size: 12.5px;

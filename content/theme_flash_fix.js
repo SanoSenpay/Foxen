@@ -5,6 +5,7 @@
     'use strict';
 
     if (typeof window === 'undefined') return;
+    if (window.top !== window.self) return;
 
     // Не применяем основной стиль к саппорту (у него отдельный support_theme.js)
     if (window.location && window.location.hostname === 'support.funpay.com') {
@@ -25,6 +26,9 @@
     const BALANCE_PREHIDE_STYLE_ID = 'foxen-balance-prehide';
     const LIVE_STYLES_ID = 'foxen-magic-stick-persistent-styles';
     const BLUR_STYLE_ID = 'foxen-blur-style-early';
+    const SHOWCASE_FILTERS_EARLY_STYLE_ID = 'fxn-showcase-filters-early-style';
+    const CHAT_FOLDERS_EARLY_STYLE_ID = 'fxn-cf-early-style';
+    const BG_CACHE_MAX_LEN = 524288; // 512 KB cap for sync localStorage/sessionStorage wallpaper cache
 
     const GOOGLE_FONTS = ['Roboto', 'Open Sans', 'Lato', 'Montserrat', 'Source Sans Pro'];
     const DEFAULT_THEME = {
@@ -55,12 +59,13 @@
     };
 
     const SELECTOR_MAP = {
-        rmthub_seller_search: '#fp-rmthub-form',
+        rmthub_seller_search: '#fp-rmthub-form, .fp-rmthub-form, #header .navbar-form.fp-rmthub-form, .fxn-nav-search-popover #fp-rmthub-form, #fp-rmthub-drop',
         chat_ai_rewrite_btn: '#aiModeToggleBtn',
         chat_char_counter: '#fp-chat-char-count',
         profanity_warning: '#foxenProfanityWarning',
         chat_read_all_btn: '#foxen-read-all-btn',
         chat_filter_marked_btn: '#foxen-filter-marked-btn',
+        chat_folders: '#fxnChatFoldersRail, #fxnCfContextMenu, #fxnCfEditorOverlay',
         chat_menu_buyer_history: '#fp-buyer-hist-menu-btn',
         chat_menu_translate: '#fp-translate-menu-btn',
         chat_menu_export: '#fp-export-chat-menu-btn',
@@ -113,15 +118,17 @@
                s.includes('blob:');
     }
 
-    function getCustomThemeCss(settings) {
+    function getCustomThemeCss(settings, opts = {}) {
         let cleanBg = (settings.bgImage || '').trim();
-        let bgImageUrl;
-        if (!cleanBg) {
-            bgImageUrl = 'url("https://i.ibb.co/Kpm5M7gg/Foxen-BCKG.png")';
+        let bgImageCss;
+        if (!cleanBg && opts.deferDefaultBg) {
+            bgImageCss = 'none';
+        } else if (!cleanBg) {
+            bgImageCss = 'url("https://i.ibb.co/Kpm5M7gg/Foxen-BCKG.png")';
         } else if (cleanBg.startsWith('url(')) {
-            bgImageUrl = cleanBg;
+            bgImageCss = cleanBg;
         } else {
-            bgImageUrl = `url("${cleanBg.replace(/"/g, '\\"')}")`;
+            bgImageCss = `url("${cleanBg.replace(/"/g, '\\"')}")`;
         }
         const containerBgRgba = hexToRgba(settings.containerBgColor, settings.containerBgOpacity);
 
@@ -134,19 +141,51 @@
 
         let baseCss = `
             body::before {
-                content: ''; position: fixed; left: 0; top: 0; width: 100vw; height: 100vh;
-                background: ${bgImageUrl} no-repeat center center;
-                background-size: cover;
+                content: '' !important;
+                position: fixed !important;
+                top: 0 !important;
+                right: 0 !important;
+                bottom: 0 !important;
+                left: 0 !important;
+                inset: 0 !important;
+                width: auto !important;
+                height: auto !important;
+                background-color: #0b0b0b !important;
+                background-image: ${bgImageCss} !important;
+                background-repeat: no-repeat !important;
+                background-position: center center !important;
+                background-size: cover !important;
                 filter: var(--fxn-theme-bg-filter, ${filterFallback});
                 -webkit-filter: var(--fxn-theme-bg-filter, ${filterFallback});
-                z-index: -1;
-                pointer-events: none;
+                z-index: -1 !important;
+                pointer-events: none !important;
             }
-            html { background-color: #0b0b0b !important; color-scheme: dark !important; }
-            body, body.bg-light-style, .wrapper, .bg-light-style .wrapper, .content-orders, .bg-light-style .content-orders, .bg-light-color #header, .bg-light-color #footer, .wrapper-footer, .bg-light-style .wrapper-footer, #footer, .bg-light-style #footer { background: transparent !important; }
+            html {
+                background-color: #0b0b0b !important;
+                color-scheme: dark !important;
+                min-height: 100% !important;
+                height: auto !important;
+            }
+            body, body.bg-light-style {
+                min-height: 100% !important;
+                min-height: 100dvh !important;
+                height: auto !important;
+                background: transparent !important;
+                background-color: transparent !important;
+            }
+            .wrapper, .bg-light-style .wrapper {
+                min-height: 100vh !important;
+                min-height: 100dvh !important;
+                height: auto !important;
+                background: transparent !important;
+                background-color: transparent !important;
+            }
+            .content-orders, .bg-light-style .content-orders, .bg-light-color #header, .bg-light-color #footer, .wrapper-footer, .bg-light-style .wrapper-footer, #footer, .bg-light-style #footer { background: transparent !important; }
             .wrapper-content, .bg-light-style .wrapper-content, .wrapper-footer, .bg-light-style .wrapper-footer { background: transparent !important; background-color: rgba(0,0,0,0.4) !important; }
-            #header, header, #header.navbar-default, .bg-light-style #header, .bg-light-color #header { background: rgba(0,0,0,0.08) !important; background-color: rgba(0,0,0,0.08) !important; border-color: rgba(228, 228, 228, 0.4) !important; }
-            #header .navbar, #header .navbar-default, #header .container, #header .navbar-header, #header .navbar-collapse:not(.in):not(.collapsing) { background: transparent !important; background-color: transparent !important; backdrop-filter: none !important; -webkit-backdrop-filter: none !important; border-color: transparent !important; }
+            #header, header, .bg-light-style #header, .bg-light-color #header { background: transparent !important; background-color: transparent !important; backdrop-filter: none !important; -webkit-backdrop-filter: none !important; border: none !important; border-color: transparent !important; box-shadow: none !important; }
+            #header nav.navbar, #header nav.navbar.navbar-default { background: transparent !important; background-color: transparent !important; backdrop-filter: none !important; -webkit-backdrop-filter: none !important; border: 1px solid rgba(255, 255, 255, 0.12) !important; }
+            #header nav.navbar::before, #header nav.navbar.navbar-default::before { background: rgba(16, 18, 22, 0.72) !important; background-color: rgba(16, 18, 22, 0.72) !important; }
+            #header .container, #header .navbar-header, #header .navbar-collapse:not(.in):not(.collapsing) { background: transparent !important; background-color: transparent !important; backdrop-filter: none !important; -webkit-backdrop-filter: none !important; border-color: transparent !important; }
             body { font-family: '${settings.font}', Helvetica Neue, Helvetica, Arial, sans-serif; font-size: 14px; line-height: 1.428571429; color: #TEXT_COLOR# !important; }
             .profile-cover-img { background-clip: border-box; background: url(https://funpay.com/img/layout/profile-header.jpg) no-repeat center bottom; background-size: 100% auto; }
             .profile-cover { overflow: unset; }
@@ -156,9 +195,8 @@
             .game-title a { color: #ACCENT_COLOR# !important; text-decoration: none; }
             .navbar-right.logged .dropdown-menu { border-radius: 8px; }
             .user-link-name { color: #ACCENT_COLOR# !important; }
-            .product-page .page-content { background-color: rgba(0,0,0,0.6) !important; border-radius: 10px; margin-top: 12px; margin-bottom: 20px; padding: 20px; }
-            .chat-btn-image { background-color: transparent !important; border: 0px !important; color: #fff !important; }
-            .chat-btn-image:hover, .chat-btn-image:focus { background-color: transparent !important; border: 0px !important; color: #fff !important; }
+            .product-page .page-content { background-color: var(--fxn-theme-container-bg, ${containerBgRgba}) !important; border-radius: var(--fxn-chat-border-radius, 14px); margin-top: 12px; margin-bottom: 20px; padding: 20px; }
+            .product-page .page-content.fxn-has-glass-layer { background: transparent !important; background-color: transparent !important; }
             .btn-default:active:hover, .btn-default:active:focus, .btn-default:active.focus, .btn-default.active:hover, .btn-default.active:focus, .btn-default.active.focus { color: #fff !important; background-color: transparent !important; border: 0px !important; }
             .fa-info-circle:before { filter: brightness(0) invert(1); }
             .chat-form-input .form-group { transform: none !important; width: 100% !important; margin: 0 !important; }
@@ -204,11 +242,9 @@
             .counter-item:hover, .counter-item:focus, .counter-item:active, .counter-item:active:hover { background: #0b0b0bad !important; color: #TEXT_COLOR# !important; }
             .counter-item.active { background: var(--fxn-theme-container-bg, ${containerBgRgba}) !important; color: #fff !important; }
             .counter-item.active:hover, .counter-item.active:focus, .counter-item.active:active, .counter-item.active:active:hover { background: #101010 !important; color: #fff !important; }
-            .form-control-box { background: transparent !important; border: 1px solid #fff; border-radius: 10px; }
+            .form-control-box { background: rgba(255, 255, 255, 0.04) !important; border: 1px solid rgba(255, 255, 255, 0.14); border-radius: 9px; }
             h5, .h5, .form-group>label { color: #fff !important; }
             .bootstrap-select .dropdown-menu.inner { background-color: #0f0f0f !important; }
-            .lot-field .lot-field-radio-box button { background-color: #161617 !important; color: #fbfbfb !important; }
-            .lot-field .lot-field-radio-box button:hover { color: #fff !important; background-color: #1b1b1b !important; }
             .btn-dark { background-color: #222 !important; border-radius: 10px; border-color: #fff; }
             .btn-gray:hover { background-color: #2a5590 !important; color: #fff !important; border-radius: 10px; border-color: #2a5590; }
 
@@ -224,25 +260,25 @@
                 max-width: 100% !important;
                 box-sizing: border-box !important;
                 border-radius: var(--fxn-chat-border-radius, 14px) !important;
-                border: 1px solid var(--fxn-divider-color, rgba(255, 255, 255, 0.12)) !important;
+                border: 1px solid rgba(255, 255, 255, 0.05) !important;
                 background: var(--fxn-theme-container-bg, ${containerBgRgba}) !important;
                 backdrop-filter: blur(var(--fxn-theme-glass-blur, 16px)) saturate(140%) !important;
                 -webkit-backdrop-filter: blur(var(--fxn-theme-glass-blur, 16px)) saturate(140%) !important;
-                box-shadow: var(--fxn-chat-box-shadow, 0 10px 30px rgba(0, 0, 0, 0.45)) !important;
+                box-shadow: 0 8px 22px rgba(0, 0, 0, 0.24) !important;
                 overflow: hidden !important;
             }
-            .chat:not(.chat-full):not(.affix):not(.affix-bottom):not(.chat-float):not(:has(~ .chat-detail)) .chat-header,
+            .chat:not(.chat-full *):not(.chat-full):not(.affix):not(.affix-bottom):not(.chat-float):not(:has(~ .chat-detail)) .chat-header,
             .chat-promo .chat-header {
                 border-top-left-radius: var(--fxn-chat-border-radius, 14px) !important;
                 border-top-right-radius: var(--fxn-chat-border-radius, 14px) !important;
                 border-bottom: 1px solid var(--fxn-divider-color, rgba(255, 255, 255, 0.08)) !important;
                 padding: 10px 16px !important;
             }
-            .chat:not(.chat-full):not(.affix):not(.affix-bottom):not(.chat-float):not(:has(~ .chat-detail)) .chat-message-container {
+            .chat:not(.chat-full *):not(.chat-full):not(.affix):not(.affix-bottom):not(.chat-float):not(:has(~ .chat-detail)) .chat-message-container {
                 border-left: none !important;
                 border-right: none !important;
             }
-            .chat:not(.chat-full):not(.affix):not(.affix-bottom):not(.chat-float):not(:has(~ .chat-detail)) .chat-form {
+            .chat:not(.chat-full *):not(.chat-full):not(.affix):not(.affix-bottom):not(.chat-float):not(:has(~ .chat-detail)) .chat-form {
                 border-top: 1px solid var(--fxn-divider-color, rgba(255, 255, 255, 0.08)) !important;
                 border-bottom-left-radius: var(--fxn-chat-border-radius, 14px) !important;
                 border-bottom-right-radius: var(--fxn-chat-border-radius, 14px) !important;
@@ -256,11 +292,11 @@
                 margin-bottom: 0 !important;
                 box-sizing: border-box !important;
                 border-radius: var(--fxn-chat-border-radius, 14px) !important;
-                border: 1px solid var(--fxn-divider-color, rgba(255, 255, 255, 0.12)) !important;
+                border: 1px solid rgba(255, 255, 255, 0.05) !important;
                 background: var(--fxn-theme-container-bg, ${containerBgRgba}) !important;
                 backdrop-filter: blur(var(--fxn-theme-glass-blur, 16px)) saturate(140%) !important;
                 -webkit-backdrop-filter: blur(var(--fxn-theme-glass-blur, 16px)) saturate(140%) !important;
-                box-shadow: var(--fxn-chat-box-shadow, 0 16px 40px rgba(0, 0, 0, 0.45)) !important;
+                box-shadow: 0 8px 22px rgba(0, 0, 0, 0.24) !important;
                 overflow: hidden !important;
                 display: flex !important;
                 flex-direction: column !important;
@@ -315,15 +351,32 @@
                 flex-shrink: 0 !important;
             }
 
-            /* Strict Mobile Responsive Chat Layout: 0% contacts peek, exact 50/50 split and clean header back button */
+            /* Mobile & Tablet Responsive Chat Layout: 100% single-pane switching (0% peek / 0% right clipping) */
+            @media (max-width: 991px) {
+                .chat-full,
+                .chat-full.chat-bookmarks-nonempty {
+                    backdrop-filter: none !important;
+                    -webkit-backdrop-filter: none !important;
+                    isolation: auto !important;
+                    transform: none !important;
+                }
+            }
             @media (max-width: 767px) {
                 .chat-full-container {
-                    padding: 0 !important;
+                    padding: 6px 0 0 0 !important;
                     margin: 0 !important;
                     overflow: hidden !important;
                     width: 100% !important;
                     max-width: 100% !important;
                     box-sizing: border-box !important;
+                }
+                html.fxn-header-bottom .chat-full-container,
+                body.fxn-header-bottom .chat-full-container {
+                    padding-top: 0 !important;
+                }
+                html:not(.fxn-header-bottom) #content.content-chat-index .chat-full {
+                    height: calc(100dvh - 76px) !important;
+                    max-height: calc(100dvh - 76px) !important;
                 }
                 .chat-full-container .container {
                     padding-left: 0 !important;
@@ -336,33 +389,49 @@
                 }
                 .chat-full {
                     display: flex !important;
-                    width: 200% !important;
-                    min-width: 200% !important;
-                    max-width: 200% !important;
+                    width: 100% !important;
+                    min-width: 100% !important;
+                    max-width: 100% !important;
                     box-sizing: border-box !important;
                     margin: 0 !important;
                     border-radius: 0 !important;
-                    transform: translate3d(0, 0, 0);
-                    -webkit-transition: transform .3s ease-in-out !important;
-                    transition: transform .3s ease-in-out !important;
+                    transform: none !important;
+                    -webkit-transition: none !important;
+                    transition: none !important;
+                    overflow: hidden !important;
                 }
                 .chat-full.moved {
-                    transform: translate3d(-50%, 0, 0) !important;
+                    transform: none !important;
                 }
-                .chat-full > .chat-contacts,
-                .chat-full > .chat {
-                    width: 50% !important;
-                    min-width: 50% !important;
-                    max-width: 50% !important;
-                    flex: 0 0 50% !important;
+                .chat-full:not(.moved) > .chat-contacts {
+                    display: flex !important;
+                    flex-direction: column !important;
+                    width: 100% !important;
+                    min-width: 100% !important;
+                    max-width: 100% !important;
+                    flex: 1 1 100% !important;
                     box-sizing: border-box !important;
                     overflow: hidden !important;
                     border-radius: 0 !important;
                     margin: 0 !important;
                 }
-                .chat-full > .chat-contacts {
+                .chat-full:not(.moved) > .chat {
+                    display: none !important;
+                }
+                .chat-full.moved > .chat-contacts {
+                    display: none !important;
+                }
+                .chat-full.moved > .chat {
                     display: flex !important;
                     flex-direction: column !important;
+                    width: 100% !important;
+                    min-width: 100% !important;
+                    max-width: 100% !important;
+                    flex: 1 1 100% !important;
+                    box-sizing: border-box !important;
+                    overflow: hidden !important;
+                    border-radius: 0 !important;
+                    margin: 0 !important;
                 }
                 .chat-full > .chat-contacts .contact-list {
                     overflow-x: hidden !important;
@@ -376,11 +445,7 @@
                     box-sizing: border-box !important;
                     overflow: hidden !important;
                 }
-                .chat-full > .chat-contacts .contact-item .media-user-name {
-                    overflow: hidden !important;
-                    text-overflow: ellipsis !important;
-                    white-space: nowrap !important;
-                }
+                .chat-full > .chat-contacts .contact-item .media-user-name,
                 .chat-full > .chat-contacts .contact-item .contact-item-message {
                     overflow: hidden !important;
                     text-overflow: ellipsis !important;
@@ -390,24 +455,51 @@
                     flex-shrink: 0 !important;
                     white-space: nowrap !important;
                 }
-                .chat-full.chat-bookmarks-nonempty .chat-header {
-                    padding-left: 38px !important;
+                body.funpay-redesigned .chat-full .chat-header,
+                .fxn-custom-theme-on .chat-full .chat-header,
+                .chat-full .chat-header {
+                    padding-left: 48px !important;
+                    padding-right: 10px !important;
                     position: relative !important;
-                }
-                .chat-full.chat-bookmarks-nonempty .chat-header .chat-back {
                     display: flex !important;
+                    align-items: center !important;
+                    box-sizing: border-box !important;
+                }
+                .chat-full .chat-header .chat-back {
+                    display: inline-flex !important;
                     align-items: center !important;
                     justify-content: center !important;
                     position: absolute !important;
                     left: 8px !important;
                     top: 50% !important;
                     transform: translateY(-50%) !important;
-                    width: 24px !important;
-                    height: 24px !important;
-                    z-index: 10 !important;
+                    width: 32px !important;
+                    height: 32px !important;
+                    border-radius: 9px !important;
+                    background: rgba(255, 255, 255, 0.06) !important;
+                    border: 1px solid rgba(255, 255, 255, 0.1) !important;
+                    color: #f4f4f5 !important;
+                    cursor: pointer !important;
+                    z-index: 12 !important;
                 }
-                .chat-full.chat-bookmarks-nonempty .chat-header .media-user-name {
+                .chat-full .chat-header .media-user-name,
+                .chat-full .chat-header .chat-header-title {
+                    min-width: 0 !important;
+                    max-width: calc(100% - 116px) !important;
+                    overflow: hidden !important;
+                    text-overflow: ellipsis !important;
+                    white-space: nowrap !important;
                     margin-left: 0 !important;
+                }
+                .chat-full .chat-header-controls {
+                    right: 8px !important;
+                    gap: 5px !important;
+                }
+                .chat-full .chat-form {
+                    width: 100% !important;
+                    max-width: 100% !important;
+                    padding: 8px 10px !important;
+                    box-sizing: border-box !important;
                 }
             }
             .dropdown-menu { background-color: #0f0f0f !important; border-radius: 8px; }
@@ -419,14 +511,20 @@
             .chat-form button.btn-round,
             .chat-form button.btn-primary,
             .chat-form-btn .btn-chat-send {
-                background: var(--fxn-theme-accent-color, var(--fxn-accent, var(--fp-accent, #ACCENT_COLOR#))) !important;
-                background-color: var(--fxn-theme-accent-color, var(--fxn-accent, var(--fp-accent, #ACCENT_COLOR#))) !important;
-                background-image: none !important;
-                border-color: transparent !important;
-                color: #ffffff !important;
-                border-radius: 100px;
-                border: 0px;
-                box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35) !important;
+                background: linear-gradient(180deg, rgba(255, 255, 255, 0.94) 0%, rgba(232, 238, 247, 0.86) 100%) !important;
+                background-color: rgba(244, 247, 252, 0.92) !important;
+                border: 1px solid rgba(255, 255, 255, 0.52) !important;
+                color: #0f1218 !important;
+                border-radius: 50% !important;
+                box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.95), 0 4px 14px rgba(0, 0, 0, 0.28) !important;
+                transition: transform 0.14s ease, background 0.14s ease, box-shadow 0.14s ease !important;
+            }
+            .chat-form-btn .btn-round i,
+            .chat-form-btn button[type="submit"] i,
+            .chat-form-btn button i,
+            .chat-form-btn button svg {
+                color: #0f1218 !important;
+                fill: currentColor;
             }
             .chat-form-btn .btn-round:hover,
             .chat-form-btn button[type="submit"]:hover,
@@ -435,12 +533,13 @@
             .chat-form button.btn-round:hover,
             .chat-form button.btn-primary:hover,
             .chat-form-btn .btn-chat-send:hover {
-                background: var(--fxn-theme-accent-color, var(--fxn-accent, var(--fp-accent, #ACCENT_COLOR#))) !important;
-                background-color: var(--fxn-theme-accent-color, var(--fxn-accent, var(--fp-accent, #ACCENT_COLOR#))) !important;
-                background-image: none !important;
-                filter: brightness(1.15) !important;
-                color: #ffffff !important;
-                box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45) !important;
+                background: #ffffff !important;
+                background-color: #ffffff !important;
+                border-color: rgba(255, 255, 255, 0.82) !important;
+                filter: none !important;
+                color: #0f1218 !important;
+                transform: translateY(-1px) !important;
+                box-shadow: inset 0 1px 0 #ffffff, 0 6px 18px rgba(0, 0, 0, 0.32) !important;
             }
             .chat-img { border-radius: 8px; }
             .btn-gray:not(.promo-game-item .btn-group .btn) { background-color: #3466a1 !important; border-radius: 8px; color: #fff !important; border: 0px; }
@@ -494,10 +593,10 @@
             .contact-item.active:hover, .contact-item.active:focus { background: #6f6dffb5 !important; }
             .contact-item.unread { background: #ff9d00a1 !important; }
             .contact-item.unread, .contact-item.unread .contact-item-message { color: #ffffffd4 !important; }
-            .chat-form, .chat-form form { display: flex !important; align-items: center !important; gap: 8px !important; }
-    .chat-form .chat-form-attach, .chat-form .fxn-ai-toggle-cell, .chat-form .fxn-chat-translate-cell, .chat-form .fxn-tpl-popover-cell, .chat-form .chat-form-btn { display: inline-flex !important; align-items: center !important; justify-content: center !important; gap: 8px !important; margin: 0 !important; padding: 0 !important; }
+            .chat-form, .chat-form form { display: flex !important; align-items: center !important; gap: 6px !important; }
+    .chat-form .chat-form-attach, .chat-form .fxn-ai-toggle-cell, .chat-form .fxn-chat-translate-cell, .chat-form .fxn-tpl-popover-cell, .chat-form .chat-form-btn { display: inline-flex !important; align-items: center !important; justify-content: center !important; gap: 6px !important; margin: 0 !important; padding: 0 !important; }
         .chat-form { border: #8924b100 0px solid !important; }
-            .chat-form-input .form-control, .chat-form-input .hiddendiv { padding: 11px 10px 10px !important; background-color: var(--fxn-theme-container-bg, ${containerBgRgba}) !important; border-radius: 10px; }
+            .chat-form-input .form-control, .chat-form-input .hiddendiv { padding: 10px 12px !important; background-color: rgba(255, 255, 255, 0.055) !important; border: 1px solid rgba(255, 255, 255, 0.14) !important; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.10) !important; border-radius: 14px !important; }
             .badge { display: inline-block; min-width: 20px; padding: 3px 5px 5px; font-size: 12px; font-weight: 500; color: #fff !important; line-height: 12px; vertical-align: middle; white-space: nowrap; text-align: center; background-color: #0b0b0b55 !important; border-radius: 10px; }
             .payment-card, .bg-light-style .payment-card { background: #0009 !important; padding: 20px; border-radius: 10px; margin: 12px 0; }
             .form-control, .bg-light-style .form-control { border: 1px solid rgba(255,255,255,0.15) !important; background-color: #060606 !important; color: #TEXT_COLOR# !important; border-radius: 10px; }
@@ -530,6 +629,54 @@
             .input-group .form-control:first-child, .input-group-addon:first-child, .input-group-btn:first-child>.btn, .input-group-btn:first-child>.btn-group>.btn, .input-group-btn:first-child>.dropdown-toggle, .input-group-btn:last-child>.btn:not(:last-child):not(.dropdown-toggle), .input-group-btn:last-child>.btn-group:not(:last-child)>.btn { border-radius: 10px 0 0 10px; }
             .btn-default.dropdown-toggle { color: #fff !important; border: 0px !important; background-color: #PRIMARY_COLOR# !important; }
             .btn-default.dropdown-toggle:hover, .btn-default.dropdown-toggle:focus, .btn-default.dropdown-toggle:active, .btn-default.dropdown-toggle:active:hover, .open>.btn-default.dropdown-toggle, .open>.btn-default.dropdown-toggle:hover, .open>.btn-default.dropdown-toggle:focus, .open>.btn-default.dropdown-toggle:active { color: #fff !important; border: 0px !important; background-color: #1a3d6e !important; }
+            .chat-header .chat-header-controls > a,
+            .chat-header .chat-header-controls > button,
+            .chat-header .chat-header-controls .btn,
+            .chat-header .chat-header-controls .btn.btn-gray,
+            .chat-header .chat-header-controls .btn.btn-default,
+            .chat-header .chat-header-controls .btn.btn-default.dropdown-toggle,
+            .chat-header .chat-header-controls .fxn-search-toggle,
+            .chat-header .chat-header-controls .dropdown > button,
+            .chat-header .chat-header-controls .dropdown > .btn,
+            .chat-header .chat-header-controls .notice-button-container > button,
+            .chat-header .chat-header-controls .notice-button-container > .btn,
+            .chat-header .chat-header-controls #fxnMobDetailToggleBtn {
+                width: 32px !important; min-width: 32px !important; max-width: 32px !important;
+                height: 32px !important; min-height: 32px !important; max-height: 32px !important;
+                border-radius: 9px !important;
+                background: rgba(255, 255, 255, 0.08) !important;
+                background-color: rgba(255, 255, 255, 0.08) !important;
+                backdrop-filter: blur(10px) saturate(140%) !important;
+                -webkit-backdrop-filter: blur(10px) saturate(140%) !important;
+                border: 1px solid rgba(255, 255, 255, 0.14) !important;
+                color: #f4f4f5 !important;
+                box-shadow: none !important;
+                padding: 0 !important; margin: 0 !important;
+                display: inline-flex !important; align-items: center !important; justify-content: center !important;
+            }
+            .chat-header .chat-header-controls > a:hover,
+            .chat-header .chat-header-controls > button:hover,
+            .chat-header .chat-header-controls .btn:hover,
+            .chat-header .chat-header-controls .btn.btn-gray:hover,
+            .chat-header .chat-header-controls .btn.btn-default:hover,
+            .chat-header .chat-header-controls .btn.btn-default.dropdown-toggle:hover,
+            .chat-header .chat-header-controls .open > .btn.dropdown-toggle,
+            .chat-header .chat-header-controls .fxn-search-toggle:hover,
+            .chat-header .chat-header-controls .dropdown > button:hover,
+            .chat-header .chat-header-controls .notice-button-container > button:hover,
+            .chat-header .chat-header-controls .notice-button-container > .btn:hover,
+            .chat-header .chat-header-controls #fxnMobDetailToggleBtn:hover {
+                background: rgba(255, 255, 255, 0.16) !important;
+                background-color: rgba(255, 255, 255, 0.16) !important;
+                border-color: rgba(255, 255, 255, 0.26) !important;
+                color: #ffffff !important;
+            }
+            @media (min-width: 992px) {
+                .chat-header .chat-header-controls #fxnMobDetailToggleBtn,
+                #fxnMobDetailToggleBtn {
+                    display: none !important;
+                }
+            }
             .form-control[disabled], .form-control[readonly], fieldset[disabled] .form-control { background-color: #484343 !important; }
             .payment-title { color: #fff !important; font-weight: bold; }
             .bootstrap-select .dropdown-menu>li>a { color: #b0b0b0 !important; }
@@ -591,6 +738,7 @@
                 .tc:not(.tc-selling):not(.tc-finance) .tc-item > div::before { content: ""; position: absolute; top: 0; left: 0; width: 100%; height: 1px; background: linear-gradient(90deg, transparent 0%, rgba(255, 255, 255, 0.22) 20%, rgba(255, 255, 255, 0.38) 50%, rgba(255, 255, 255, 0.22) 80%, transparent 100%) !important; filter: blur(1px); box-shadow: 0 0 8px rgba(255, 255, 255, 0.16); pointer-events: none; }
                 .dropdown-menu>li+li, .dropdown-menu .dropdown-menu>li { border-top: none !important; position: relative; }
                 .dropdown-menu>li+li::before, .dropdown-menu .dropdown-menu>li::before { content: ""; position: absolute; top: 0; left: 8px; right: 8px; height: 1px; background: linear-gradient(90deg, transparent 0%, rgba(255, 255, 255, 0.22) 20%, rgba(255, 255, 255, 0.38) 50%, rgba(255, 255, 255, 0.22) 80%, transparent 100%) !important; filter: blur(1px); box-shadow: 0 0 8px rgba(255, 255, 255, 0.16); pointer-events: none; }
+                #header .dropdown-menu > li::before, #header .dropdown-menu > li + li::before, #header .dropdown-menu .dropdown-menu > li::before { content: none !important; display: none !important; }
             `;
         }
         if (settings.enableGlassmorphism) {
@@ -600,15 +748,30 @@
             const glassBg = hexToRgba(settings.containerBgColor || '#0b0b0b', opVal);
             const safeBlur = Math.min(30, Math.max(2, parseInt(settings.glassmorphismBlur, 10) || 12));
             themedCss += `
-                #header, header, #header.navbar-default, .bg-light-style #header {
+                #header, header, .bg-light-style #header, .bg-light-color #header {
+                    background: transparent !important;
+                    background-color: transparent !important;
+                    backdrop-filter: none !important;
+                    -webkit-backdrop-filter: none !important;
+                    border: none !important;
+                    border-color: transparent !important;
+                    box-shadow: none !important;
+                }
+                #header nav.navbar,
+                #header nav.navbar.navbar-default {
+                    background: transparent !important;
+                    background-color: transparent !important;
+                    backdrop-filter: none !important;
+                    -webkit-backdrop-filter: none !important;
+                    border: 1px solid rgba(255, 255, 255, 0.12) !important;
+                }
+                #header nav.navbar::before,
+                #header nav.navbar.navbar-default::before {
                     background: ${glassBg} !important;
                     background-color: ${glassBg} !important;
-                    backdrop-filter: blur(var(--fxn-theme-glass-blur, ${safeBlur}px)) saturate(140%) !important;
-                    -webkit-backdrop-filter: blur(var(--fxn-theme-glass-blur, ${safeBlur}px)) saturate(140%) !important;
-                    border-bottom: 1px solid rgba(255, 255, 255, 0.08) !important;
+                    backdrop-filter: blur(var(--fxn-theme-glass-blur, ${safeBlur}px)) saturate(150%) !important;
+                    -webkit-backdrop-filter: blur(var(--fxn-theme-glass-blur, ${safeBlur}px)) saturate(150%) !important;
                 }
-                #header .navbar,
-                #header .navbar-default,
                 #header .container,
                 #header .navbar-header,
                 #header .navbar-collapse:not(.in):not(.collapsing) {
@@ -621,6 +784,10 @@
                     box-shadow: none !important;
                 }
                 .offer, 
+                .fxn-lot-banner-side-panel,
+                .fxn-offer-pencil-dropdown,
+                .fxn-nav-search-popover,
+                .fxn-nav-activity-menu,
                 .tc:not(.offer .tc), 
                 .content-with-cd-wide, 
                 .content-with-cd-narrow, 
@@ -678,6 +845,12 @@
                 .tc.table-hover a.tc-item:hover {
                     background-color: rgba(255, 255, 255, 0.06) !important;
                 }
+                .fxn-order-glass-layer {
+                    background: ${glassBg} !important;
+                    background-color: ${glassBg} !important;
+                    backdrop-filter: blur(var(--fxn-theme-glass-blur, ${safeBlur}px)) saturate(135%) !important;
+                    -webkit-backdrop-filter: blur(var(--fxn-theme-glass-blur, ${safeBlur}px)) saturate(135%) !important;
+                }
                 .content-with-cd:not(.content-with-cd-wide):not(.content-with-cd-narrow),
                 .counter-list,
                 .counter-list-wide {
@@ -712,6 +885,24 @@
                 }
             `;
         }
+        // Universal anti-flicker: disable underlying page backdrop-filter while transparent Foxen popup is open
+        themedCss += `
+            html body.fxn-popup-transparent-open > :not(.foxen-popup):not(.fxn-popup):not(#foxen-popup),
+            html body.fxn-popup-transparent-open > :not(.foxen-popup):not(.fxn-popup):not(#foxen-popup) *,
+            html body.fxn-popup-transparent-open > :not(.foxen-popup):not(.fxn-popup):not(#foxen-popup) *::before,
+            html body.fxn-popup-transparent-open > :not(.foxen-popup):not(.fxn-popup):not(#foxen-popup) *::after,
+            html body.fxn-popup-transparent-open #header,
+            html body.fxn-popup-transparent-open #header *,
+            html body.fxn-popup-transparent-open #header *::before,
+            html body.fxn-popup-transparent-open #header *::after,
+            html body.fxn-popup-transparent-open #content,
+            html body.fxn-popup-transparent-open #content *,
+            html body.fxn-popup-transparent-open #content *::before,
+            html body.fxn-popup-transparent-open #content *::after {
+                backdrop-filter: none !important;
+                -webkit-backdrop-filter: none !important;
+            }
+        `;
         return themedCss;
     }
 
@@ -913,6 +1104,190 @@
         return document.head || document.documentElement;
     }
 
+    function getEarlyShowcaseFiltersCss() {
+        return `
+            .tc-item.fxn-neg-hidden,
+            a.tc-item.fxn-neg-hidden,
+            a.tc-item.fxn-neg-hidden + .fxn-lot-drawer-row { display: none !important; }
+            body .showcase-filters .form-inline {
+                display: flex !important; flex-wrap: wrap !important; align-items: flex-end !important;
+                gap: 10px 8px !important; width: 100% !important;
+            }
+            body .showcase-filters .lot-fields:not(.hidden):not([style*="display: none"]):not([style*="display:none"]),
+            body .showcase-filters .lot-fields.live:not(.hidden):not([style*="display: none"]):not([style*="display:none"]) {
+                display: contents !important;
+            }
+            body .showcase-filters .form-group,
+            body .showcase-filters .lot-field { margin: 0 !important; min-width: 0; box-sizing: border-box !important; order: 28; }
+            body .showcase-filters .form-group.hidden,
+            body .showcase-filters .lot-field.hidden { display: none !important; }
+            body .showcase-filters .lot-field > label,
+            body .showcase-filters .form-group > label.control-label {
+                display: block !important; font-size: 10.5px !important; font-weight: 500 !important;
+                letter-spacing: 0.02em; color: rgba(244, 244, 245, 0.56) !important;
+                margin: 0 0 4px 2px !important; line-height: 1.2 !important; white-space: nowrap;
+            }
+            body .showcase-filters [data-fxn-filter-kind="radio"],
+            body .showcase-filters .lot-field:has(.lot-field-radio-box) { order: 10; flex: 0 1 auto; max-width: 100%; min-width: 0; }
+            body .showcase-filters .lot-field-radio-box {
+                display: inline-flex !important; flex-wrap: wrap !important; align-items: center !important;
+                gap: 3px !important; padding: 3px !important; max-width: 100% !important; border-radius: 12px !important;
+                background: linear-gradient(180deg, rgba(255,255,255,0.08) 0%, rgba(255,255,255,0.03) 100%) !important;
+                border: 1px solid rgba(255,255,255,0.12) !important;
+                box-shadow: inset 0 1px 0 rgba(255,255,255,0.16), 0 4px 16px rgba(0,0,0,0.18) !important;
+                backdrop-filter: blur(18px) saturate(165%) !important;
+                -webkit-backdrop-filter: blur(18px) saturate(165%) !important;
+            }
+            body .showcase-filters .lot-field .lot-field-radio-box button,
+            body .showcase-filters .lot-field-radio-box .btn {
+                flex: 0 0 auto !important; height: 30px !important; padding: 0 13px !important; margin: 0 !important;
+                border-radius: 9px !important; border: 1px solid transparent !important;
+                background: transparent !important; background-image: none !important;
+                color: rgba(244,244,245,0.72) !important; font-size: 12.5px !important; font-weight: 500 !important;
+                line-height: 1 !important; white-space: nowrap !important; box-shadow: none !important;
+            }
+            body .showcase-filters .lot-field .lot-field-radio-box button.active,
+            body .showcase-filters .lot-field .lot-field-radio-box button[aria-pressed="true"],
+            body .showcase-filters .lot-field .lot-field-radio-box button.btn-primary:not(.btn-default),
+            body .showcase-filters .lot-field-radio-box .btn.active {
+                background: linear-gradient(180deg, rgba(255,255,255,0.24) 0%, rgba(255,255,255,0.12) 100%) !important;
+                border-color: rgba(255,255,255,0.24) !important; color: #fff !important;
+                box-shadow: inset 0 1px 0 rgba(255,255,255,0.36), 0 2px 8px rgba(0,0,0,0.24) !important;
+            }
+            body .showcase-filters [data-fxn-filter-kind="select"],
+            body .showcase-filters .lot-field:has(select) { order: 20; flex: 1 1 165px; min-width: 148px; max-width: 230px; }
+            body .showcase-filters [data-fxn-filter-kind="select"] select.form-control,
+            body .showcase-filters [data-fxn-filter-kind="select"] .bootstrap-select,
+            body .showcase-filters [data-fxn-filter-kind="select"] .bootstrap-select > .btn,
+            body .showcase-filters .lot-field select.form-control,
+            body .showcase-filters .lot-field .bootstrap-select,
+            body .showcase-filters .lot-field .bootstrap-select > .btn {
+                width: 100% !important; max-width: 100% !important; min-width: 0 !important;
+                height: 38px !important; margin: 0 !important; box-sizing: border-box !important; border-radius: 11px !important;
+                background: linear-gradient(180deg, rgba(255,255,255,0.09) 0%, rgba(255,255,255,0.04) 100%) !important;
+                border: 1px solid rgba(255,255,255,0.14) !important;
+                box-shadow: inset 0 1px 0 rgba(255,255,255,0.20), 0 4px 14px rgba(0,0,0,0.16) !important;
+                backdrop-filter: blur(18px) saturate(165%) !important;
+                -webkit-backdrop-filter: blur(18px) saturate(165%) !important;
+                color: rgba(244,244,245,0.94) !important; font-size: 13px !important; font-weight: 500 !important;
+            }
+            body .showcase-filters [data-fxn-filter-kind="range"],
+            body .showcase-filters .lot-field:has(.lot-field-range-box) { order: 25; flex: 1 1 190px; min-width: 168px; max-width: 248px; }
+            body .showcase-filters .lot-field-range-box { display: flex !important; align-items: center !important; gap: 6px !important; width: 100% !important; }
+            body .showcase-filters .lot-field-range-box input,
+            body .showcase-filters .lot-field-range-box .form-control,
+            body .showcase-filters [data-fxn-filter-kind="range"] input.form-control {
+                flex: 1 1 0 !important; min-width: 0 !important; width: 100% !important; height: 38px !important;
+                padding: 0 11px !important; margin: 0 !important; border-radius: 11px !important;
+                background: linear-gradient(180deg, rgba(255,255,255,0.08) 0%, rgba(255,255,255,0.03) 100%) !important;
+                border: 1px solid rgba(255,255,255,0.14) !important;
+                box-shadow: inset 0 1px 0 rgba(255,255,255,0.18), 0 4px 14px rgba(0,0,0,0.16) !important;
+                backdrop-filter: blur(18px) saturate(165%) !important;
+                -webkit-backdrop-filter: blur(18px) saturate(165%) !important;
+                color: rgba(244,244,245,0.94) !important; font-size: 12.5px !important; box-sizing: border-box !important;
+            }
+            body .showcase-filters [data-fxn-filter-kind="search"],
+            body .showcase-filters .form-group.has-feedback { order: 30; flex: 1 1 220px; min-width: 190px; max-width: 300px; position: relative !important; }
+            body .showcase-filters .form-group.has-feedback input,
+            body .showcase-filters [data-fxn-filter-kind="search"] input.form-control {
+                width: 100% !important; max-width: 100% !important; min-width: 0 !important; height: 38px !important;
+                padding: 0 36px 0 13px !important; margin: 0 !important; box-sizing: border-box !important; border-radius: 11px !important;
+                background: linear-gradient(180deg, rgba(255,255,255,0.09) 0%, rgba(255,255,255,0.035) 100%) !important;
+                border: 1px solid rgba(255,255,255,0.14) !important;
+                box-shadow: inset 0 1px 0 rgba(255,255,255,0.20), 0 4px 14px rgba(0,0,0,0.16) !important;
+                backdrop-filter: blur(18px) saturate(165%) !important;
+                -webkit-backdrop-filter: blur(18px) saturate(165%) !important;
+                color: rgba(244,244,245,0.94) !important; font-size: 13px !important;
+            }
+            body .showcase-filters .form-group.has-feedback .form-control-feedback {
+                position: absolute !important; right: 0 !important; top: auto !important; bottom: 0 !important;
+                width: 36px !important; height: 38px !important; line-height: 38px !important; transform: none !important;
+                margin: 0 !important; pointer-events: none !important; z-index: 2 !important;
+                display: flex !important; align-items: center !important; justify-content: center !important;
+                color: rgba(244,244,245,0.58) !important; opacity: 1 !important;
+            }
+            body .showcase-filters [data-fxn-filter-kind="switch"],
+            body .showcase-filters .form-group:has(.form-control-box.switch) { order: 40; flex: 0 0 auto; max-width: 100%; }
+            body .showcase-filters .form-control-box.switch,
+            body .form-control-box.switch {
+                display: inline-flex !important; align-items: center !important; justify-content: space-between !important;
+                gap: 12px !important; height: 38px !important; padding: 0 12px 0 14px !important;
+                width: auto !important; min-width: 0 !important; max-width: 100% !important; border-radius: 11px !important;
+                background: linear-gradient(180deg, rgba(255,255,255,0.08) 0%, rgba(255,255,255,0.03) 100%) !important;
+                border: 1px solid rgba(255,255,255,0.14) !important;
+                box-shadow: inset 0 1px 0 rgba(255,255,255,0.18), 0 4px 14px rgba(0,0,0,0.16) !important;
+                backdrop-filter: blur(18px) saturate(165%) !important;
+                -webkit-backdrop-filter: blur(18px) saturate(165%) !important;
+                color: rgba(244,244,245,0.90) !important; font-size: 12.5px !important; font-weight: 500 !important;
+                white-space: nowrap !important; box-sizing: border-box !important; position: relative !important;
+            }
+            body .showcase-filters .form-control-box.switch > span:first-child,
+            body .showcase-filters .form-control-box.switch > label:not(.checkbox-switch) {
+                margin: 0 !important; padding: 0 !important; overflow: visible !important; white-space: nowrap !important; flex: 0 1 auto !important;
+            }
+            body .showcase-filters .form-control-box.switch .checkbox.checkbox-switch,
+            body .form-control-box.switch .checkbox.checkbox-switch {
+                position: static !important; top: auto !important; right: auto !important; bottom: auto !important; left: auto !important;
+                transform: none !important; margin: 0 !important; padding: 0 !important; flex: 0 0 auto !important;
+                display: inline-flex !important; align-items: center !important; width: auto !important; height: auto !important;
+            }
+            body .showcase-filters .form-control-box.switch .checkbox.checkbox-switch input + i,
+            body .showcase-filters .form-control-box.switch .checkbox.checkbox-switch i {
+                position: relative !important; top: auto !important; right: auto !important; bottom: auto !important; left: auto !important;
+                margin: 0 !important; transform: none !important; flex-shrink: 0 !important;
+            }
+            body .col-md-3.col-sm-4.hidden-xs .pull-right { width: auto !important; display: flex !important; flex-direction: column !important; gap: 8px !important; }
+            body .col-md-3.col-sm-4.hidden-xs .pull-right .btn,
+            body #fpTools-market-analytics-btn {
+                margin-bottom: 0 !important; min-width: 172px !important; height: 38px !important; border-radius: 11px !important;
+                display: inline-flex !important; align-items: center !important; justify-content: center !important;
+                padding: 0 16px !important; white-space: nowrap !important; flex: 0 0 auto !important; box-sizing: border-box !important;
+                background: linear-gradient(180deg, rgba(255,255,255,0.10) 0%, rgba(255,255,255,0.04) 100%) !important;
+                border: 1px solid rgba(255,255,255,0.16) !important;
+                box-shadow: inset 0 1px 0 rgba(255,255,255,0.24), 0 4px 16px rgba(0,0,0,0.18) !important;
+                backdrop-filter: blur(18px) saturate(165%) !important;
+                -webkit-backdrop-filter: blur(18px) saturate(165%) !important;
+                color: rgba(244,244,245,0.94) !important; font-size: 13px !important; font-weight: 500 !important;
+            }
+            body .col-md-3.col-sm-4.hidden-xs .pull-right .btn-primary,
+            body .col-md-3.col-sm-4.hidden-xs .pull-right a.btn {
+                background: linear-gradient(180deg, rgba(255,255,255,0.19) 0%, rgba(255,255,255,0.09) 100%) !important;
+                border-color: rgba(255,255,255,0.26) !important; color: #fff !important;
+            }
+            html.fxn-popup-theme-light body .showcase-filters .lot-field-radio-box,
+            html[data-fxn-popup-theme="light"] body .showcase-filters .lot-field-radio-box,
+            html.fxn-custom-theme-off:not(.fxn-popup-theme-dark):not([data-fxn-popup-theme="dark"]):not(.fxn-popup-theme-transparent):not([data-fxn-popup-theme="transparent"]) body .showcase-filters .lot-field-radio-box {
+                background: rgba(255,255,255,0.62) !important; border-color: rgba(15,23,42,0.10) !important;
+            }
+            html.fxn-popup-theme-light body .showcase-filters .lot-field .lot-field-radio-box button,
+            html[data-fxn-popup-theme="light"] body .showcase-filters .lot-field .lot-field-radio-box button,
+            html.fxn-custom-theme-off:not(.fxn-popup-theme-dark):not([data-fxn-popup-theme="dark"]):not(.fxn-popup-theme-transparent):not([data-fxn-popup-theme="transparent"]) body .showcase-filters .lot-field .lot-field-radio-box button {
+                color: rgba(24,24,27,0.72) !important;
+            }
+            html.fxn-popup-theme-light body .showcase-filters .lot-field .lot-field-radio-box button.active,
+            html[data-fxn-popup-theme="light"] body .showcase-filters .lot-field .lot-field-radio-box button.active,
+            html.fxn-custom-theme-off:not(.fxn-popup-theme-dark):not([data-fxn-popup-theme="dark"]):not(.fxn-popup-theme-transparent):not([data-fxn-popup-theme="transparent"]) body .showcase-filters .lot-field .lot-field-radio-box button.active {
+                background: linear-gradient(180deg, rgba(255,255,255,0.98) 0%, rgba(244,244,248,0.92) 100%) !important;
+                border-color: rgba(15,23,42,0.12) !important; color: #111113 !important;
+            }
+            html.fxn-popup-theme-light body .showcase-filters [data-fxn-filter-kind="select"] select.form-control,
+            html[data-fxn-popup-theme="light"] body .showcase-filters [data-fxn-filter-kind="select"] select.form-control,
+            html.fxn-custom-theme-off:not(.fxn-popup-theme-dark):not([data-fxn-popup-theme="dark"]):not(.fxn-popup-theme-transparent):not([data-fxn-popup-theme="transparent"]) body .showcase-filters [data-fxn-filter-kind="select"] select.form-control,
+            html.fxn-popup-theme-light body .showcase-filters .lot-field-range-box input,
+            html[data-fxn-popup-theme="light"] body .showcase-filters .lot-field-range-box input,
+            html.fxn-custom-theme-off:not(.fxn-popup-theme-dark):not([data-fxn-popup-theme="dark"]):not(.fxn-popup-theme-transparent):not([data-fxn-popup-theme="transparent"]) body .showcase-filters .lot-field-range-box input,
+            html.fxn-popup-theme-light body .showcase-filters .form-group.has-feedback input,
+            html[data-fxn-popup-theme="light"] body .showcase-filters .form-group.has-feedback input,
+            html.fxn-custom-theme-off:not(.fxn-popup-theme-dark):not([data-fxn-popup-theme="dark"]):not(.fxn-popup-theme-transparent):not([data-fxn-popup-theme="transparent"]) body .showcase-filters .form-group.has-feedback input,
+            html.fxn-popup-theme-light body .showcase-filters .form-control-box.switch,
+            html[data-fxn-popup-theme="light"] body .showcase-filters .form-control-box.switch,
+            html.fxn-custom-theme-off:not(.fxn-popup-theme-dark):not([data-fxn-popup-theme="dark"]):not(.fxn-popup-theme-transparent):not([data-fxn-popup-theme="transparent"]) body .showcase-filters .form-control-box.switch {
+                background: linear-gradient(180deg, rgba(255,255,255,0.86) 0%, rgba(248,249,252,0.72) 100%) !important;
+                border-color: rgba(15,23,42,0.12) !important; color: #18181b !important;
+            }
+        `;
+    }
+
     function ensureStyle(id) {
         let el = document.getElementById(id);
         const parent = getTargetParent();
@@ -926,6 +1301,43 @@
         return el;
     }
 
+    function cacheBgImageSafely(bgImage) {
+        const clean = (typeof bgImage === 'string') ? bgImage.trim() : '';
+        try {
+            sessionStorage.setItem('foxen_has_custom_bg', clean ? '1' : '0');
+            localStorage.setItem('foxen_has_custom_bg', clean ? '1' : '0');
+        } catch (_) {}
+        if (!clean) {
+            try { sessionStorage.removeItem('foxen_bg_image_cache'); } catch (_) {}
+            try { localStorage.removeItem('foxen_bg_image_cache'); } catch (_) {}
+            return;
+        }
+        const isCacheable = /^https?:\/\//i.test(clean) || clean.length <= BG_CACHE_MAX_LEN;
+        if (!isCacheable) {
+            try { sessionStorage.removeItem('foxen_bg_image_cache'); } catch (_) {}
+            try { localStorage.removeItem('foxen_bg_image_cache'); } catch (_) {}
+            return;
+        }
+        try {
+            sessionStorage.setItem('foxen_bg_image_cache', clean);
+        } catch (_) {
+            try { sessionStorage.removeItem('foxen_bg_image_cache'); } catch (__) {}
+        }
+        try {
+            localStorage.setItem('foxen_bg_image_cache', clean);
+        } catch (_) {
+            try { localStorage.removeItem('foxen_bg_image_cache'); } catch (__) {}
+        }
+    }
+
+    function escapeEarlyHtml(str) {
+        return String(str ?? '')
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;');
+    }
+
     function getCachedThemeData() {
         try {
             const enabledStr = sessionStorage.getItem('foxen_theme_enabled') ?? localStorage.getItem('foxen_theme_enabled');
@@ -934,16 +1346,18 @@
             const glass = sessionStorage.getItem('foxen_glass_blur') ?? localStorage.getItem('foxen_glass_blur');
             const popupTheme = sessionStorage.getItem('foxen_popup_theme') ?? localStorage.getItem('foxen_popup_theme');
             const headerBottomStr = sessionStorage.getItem('foxen_header_bottom') ?? localStorage.getItem('foxen_header_bottom');
+            const hasCustomBg = (sessionStorage.getItem('foxen_has_custom_bg') ?? localStorage.getItem('foxen_has_custom_bg')) === '1';
+            const bgImage = sessionStorage.getItem('foxen_bg_image_cache') ?? localStorage.getItem('foxen_bg_image_cache') ?? null;
             const enabled = enabledStr === null ? true : enabledStr !== '0';
             const theme = cacheStr ? JSON.parse(cacheStr) : null;
             const isBottom = headerBottomStr === '1' || theme?.headerPosition === 'bottom';
-            return { enabled, theme, accent, glass, popupTheme, isBottom };
+            return { enabled, theme, accent, glass, popupTheme, isBottom, hasCustomBg, bgImage };
         } catch (_) {
-            return { enabled: true, theme: null, accent: null, glass: null, popupTheme: null, isBottom: false };
+            return { enabled: true, theme: null, accent: null, glass: null, popupTheme: null, isBottom: false, hasCustomBg: false, bgImage: null };
         }
     }
 
-    function setCachedThemeData(enabled, theme) {
+    function setCachedThemeData(enabled, theme, bgImage) {
         try {
             sessionStorage.setItem('foxen_theme_enabled', enabled ? '1' : '0');
             localStorage.setItem('foxen_theme_enabled', enabled ? '1' : '0');
@@ -962,6 +1376,9 @@
                     sessionStorage.setItem('foxen_header_bottom', isB ? '1' : '0');
                     localStorage.setItem('foxen_header_bottom', isB ? '1' : '0');
                 }
+            }
+            if (bgImage !== undefined) {
+                cacheBgImageSafely(bgImage);
             }
         } catch (_) {}
     }
@@ -1001,6 +1418,9 @@
             const blurStyle = ensureStyle(BLUR_STYLE_ID);
             blurStyle.textContent = getEarlyBlurCss();
         }
+        // Apply Liquid Glass showcase filter layout synchronously at document_start to eliminate 1s old-panel flash
+        const earlyFiltersStyle = ensureStyle(SHOWCASE_FILTERS_EARLY_STYLE_ID);
+        earlyFiltersStyle.textContent = getEarlyShowcaseFiltersCss();
         if (cached.accent) {
             document.documentElement.style.setProperty('--fxn-accent', cached.accent);
             document.documentElement.style.setProperty('--fxn-active', cached.accent);
@@ -1030,8 +1450,8 @@
             }
         `;
 
-        // Если есть кеш темы или берем DEFAULT_THEME - СИНХРОННО внедряем стили
-        const initialSettings = { ...DEFAULT_THEME, ...(cached.theme || {}) };
+        // Если есть кеш темы или берем DEFAULT_THEME - СИНХРОННО внедряем стили (без вспышки стандартного фона)
+        const initialSettings = { ...DEFAULT_THEME, ...(cached.theme || {}), bgImage: cached.bgImage || null };
         manageFontImports(initialSettings);
 
         const filterParts = [];
@@ -1100,7 +1520,321 @@
         document.documentElement.classList.toggle('fxn-glass-enabled', !!initialSettings.enableGlassmorphism);
 
         const themeStyle = ensureStyle(THEME_STYLE_ID);
-        themeStyle.textContent = getCustomThemeCss(initialSettings);
+        themeStyle.textContent = getCustomThemeCss(initialSettings, {
+            deferDefaultBg: Boolean(cached.hasCustomBg && !cached.bgImage)
+        });
+    }
+
+    // Синхронная пред-разметка папок чата на /chat/, чтобы не мелькал обычный список без папок
+    if (window.location && window.location.pathname && window.location.pathname.startsWith('/chat')) {
+        try {
+            const cfEnabledStr = sessionStorage.getItem('foxen_cf_enabled') ?? localStorage.getItem('foxen_cf_enabled');
+            const cfSnapshotRaw = sessionStorage.getItem('foxen_cf_rail_snapshot') ?? localStorage.getItem('foxen_cf_rail_snapshot');
+            const cfActiveId = (sessionStorage.getItem('foxenChatActiveFolderId') ?? localStorage.getItem('foxenChatActiveFolderId') ?? 'all').trim() || 'all';
+            if (cfEnabledStr !== '0') {
+                const cfEarlyStyle = ensureStyle(CHAT_FOLDERS_EARLY_STYLE_ID);
+                cfEarlyStyle.textContent = `
+                    html.fxn-blur-chats #fxnChatFoldersRail,
+                    html.fxn-blur-chats #fxnChatFoldersRail *,
+                    body.fxn-blur-chats #fxnChatFoldersRail,
+                    body.fxn-blur-chats #fxnChatFoldersRail * {
+                        filter: none !important;
+                    }
+                    @media (min-width: 1200px) {
+                        .chat-full-container .container:has(.chat-full.fxn-cf-pos-left) {
+                            width: min(1240px, calc(100vw - 32px)) !important;
+                            max-width: min(1240px, calc(100vw - 32px)) !important;
+                        }
+                    }
+                    @media (min-width: 992px) {
+                        .chat-full.fxn-cf-pos-left {
+                            display: flex !important;
+                            flex-direction: row !important;
+                            align-items: stretch !important;
+                        }
+                        .chat-full.fxn-cf-pos-left > .chat-contacts {
+                            flex: 0 0 280px !important;
+                            min-width: 240px !important;
+                        }
+                        .chat-full.fxn-cf-pos-left > .chat {
+                            flex: 1 1 auto !important;
+                            min-width: 0 !important;
+                        }
+                        .chat-full.fxn-cf-pos-left > .chat-detail {
+                            flex: 0 0 268px !important;
+                        }
+                    }
+                    #fxnChatFoldersRail.fxn-cf-rail {
+                        --fxn-cf-accent: var(--fxn-accent, #c026d3);
+                        --fxn-cf-accent-fg: var(--fxn-accent-fg, var(--fxn-accent, #c026d3));
+                        --fxn-cf-accent-soft: var(--fxn-accent-soft, color-mix(in srgb, var(--fxn-accent, #c026d3) 14%, transparent));
+                        --fxn-cf-accent-border: var(--fxn-accent-border, color-mix(in srgb, var(--fxn-accent, #c026d3) 36%, transparent));
+                        display: flex;
+                        flex-direction: column;
+                        justify-content: space-between;
+                        gap: 8px;
+                        box-sizing: border-box;
+                        padding: 8px 6px;
+                        user-select: none;
+                        flex-shrink: 0;
+                        font-family: var(--fxn-font-sans, Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif);
+                        z-index: 5;
+                    }
+                    #fxnChatFoldersRail[data-pos="left"] {
+                        width: 68px;
+                        flex: 0 0 68px;
+                        border-right: 1px solid rgba(255, 255, 255, 0.08);
+                        background: rgba(8, 11, 18, 0.30);
+                        backdrop-filter: none;
+                        -webkit-backdrop-filter: none;
+                    }
+                    #fxnChatFoldersRail[data-pos="top"] {
+                        flex-direction: row;
+                        align-items: center;
+                        width: 100%;
+                        padding: 6px 8px;
+                        gap: 6px;
+                        border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+                        background: rgba(8, 11, 18, 0.24);
+                        border-radius: 0;
+                    }
+                    #fxnChatFoldersRail .fxn-cf-list {
+                        display: flex;
+                        flex-direction: column;
+                        gap: 4px;
+                        overflow-y: auto;
+                        overflow-x: hidden;
+                        scrollbar-width: none;
+                        flex: 1 1 auto;
+                        min-height: 0;
+                        padding: 2px 0;
+                    }
+                    #fxnChatFoldersRail .fxn-cf-list::-webkit-scrollbar { display: none; }
+                    #fxnChatFoldersRail[data-pos="top"] .fxn-cf-list {
+                        flex-direction: row;
+                        overflow-x: auto;
+                        overflow-y: hidden;
+                        align-items: center;
+                        gap: 4px;
+                        padding: 0 2px;
+                    }
+                    #fxnChatFoldersRail .fxn-cf-tab {
+                        position: relative;
+                        display: flex;
+                        flex-direction: column;
+                        align-items: center;
+                        justify-content: center;
+                        gap: 4px;
+                        width: 100%;
+                        min-height: 52px;
+                        padding: 8px 4px 6px;
+                        margin: 0;
+                        border: 1px solid transparent;
+                        border-radius: 12px;
+                        background: transparent;
+                        color: rgba(226, 232, 240, 0.68);
+                        cursor: pointer;
+                        box-sizing: border-box;
+                    }
+                    #fxnChatFoldersRail .fxn-cf-tab.active {
+                        background: color-mix(in srgb, var(--fxn-cf-folder-color, var(--fxn-cf-accent)) 13%, rgba(255, 255, 255, 0.04));
+                        border-color: color-mix(in srgb, var(--fxn-cf-folder-color, var(--fxn-cf-accent)) 28%, rgba(255, 255, 255, 0.06));
+                        color: #f8fafc;
+                    }
+                    #fxnChatFoldersRail .fxn-cf-tab.active::before {
+                        content: '';
+                        position: absolute;
+                        left: 0;
+                        top: 50%;
+                        transform: translateY(-50%);
+                        width: 3px;
+                        height: 20px;
+                        border-radius: 0 3px 3px 0;
+                        background: var(--fxn-cf-folder-color, var(--fxn-cf-accent));
+                    }
+                    #fxnChatFoldersRail .fxn-cf-tab.active .fxn-cf-glyph {
+                        color: var(--fxn-cf-folder-color, var(--fxn-cf-accent-fg));
+                    }
+                    #fxnChatFoldersRail[data-pos="top"] .fxn-cf-tab {
+                        flex-direction: row;
+                        width: auto;
+                        min-height: 32px;
+                        padding: 4px 10px;
+                        gap: 6px;
+                        border-radius: 10px;
+                        white-space: nowrap;
+                        flex-shrink: 0;
+                    }
+                    #fxnChatFoldersRail[data-pos="top"] .fxn-cf-tab.active::before {
+                        left: 10px;
+                        right: 10px;
+                        top: auto;
+                        bottom: 0;
+                        transform: none;
+                        width: auto;
+                        height: 2px;
+                        border-radius: 2px 2px 0 0;
+                    }
+                    #fxnChatFoldersRail .fxn-cf-glyph {
+                        font-family: "Segoe UI Symbol", "Apple Symbols", "Noto Sans Symbols 2", var(--fxn-font-sans, sans-serif);
+                        font-size: 19px;
+                        line-height: 1;
+                        display: inline-flex;
+                        align-items: center;
+                        justify-content: center;
+                        width: 20px;
+                        height: 20px;
+                        flex-shrink: 0;
+                    }
+                    #fxnChatFoldersRail[data-pos="top"] .fxn-cf-glyph {
+                        font-size: 15px;
+                        width: 16px;
+                        height: 16px;
+                    }
+                    #fxnChatFoldersRail .fxn-cf-lbl {
+                        font-size: 10.5px;
+                        font-weight: 500;
+                        line-height: 1.15;
+                        max-width: 100%;
+                        overflow: hidden;
+                        text-overflow: ellipsis;
+                        white-space: nowrap;
+                    }
+                    #fxnChatFoldersRail[data-pos="top"] .fxn-cf-lbl { font-size: 12px; }
+                    #fxnChatFoldersRail .fxn-cf-badge {
+                        position: absolute;
+                        top: 4px;
+                        right: 4px;
+                        min-width: 16px;
+                        height: 16px;
+                        padding: 0 4px;
+                        border-radius: 999px;
+                        background: var(--fxn-cf-accent);
+                        color: var(--fxn-accent-on, #ffffff);
+                        font-size: 10px;
+                        font-weight: 600;
+                        line-height: 16px;
+                        text-align: center;
+                        font-variant-numeric: tabular-nums;
+                        box-sizing: border-box;
+                    }
+                    #fxnChatFoldersRail .fxn-cf-badge[hidden] { display: none !important; }
+                    #fxnChatFoldersRail .fxn-cf-foot {
+                        margin-top: auto;
+                        padding-top: 8px;
+                        border-top: 1px solid rgba(255, 255, 255, 0.08);
+                        display: flex;
+                        justify-content: center;
+                        flex-shrink: 0;
+                    }
+                    #fxnChatFoldersRail[data-pos="top"] .fxn-cf-foot {
+                        margin-top: 0;
+                        margin-left: auto;
+                        padding-top: 0;
+                        padding-left: 6px;
+                        border-top: none;
+                        border-left: 1px solid rgba(255, 255, 255, 0.08);
+                    }
+                    #fxnChatFoldersRail .fxn-cf-add-btn {
+                        width: 44px;
+                        height: 36px;
+                        border-radius: 10px;
+                        border: 1px solid rgba(255, 255, 255, 0.09);
+                        background: rgba(255, 255, 255, 0.04);
+                        color: rgba(226, 232, 240, 0.78);
+                        display: inline-flex;
+                        align-items: center;
+                        justify-content: center;
+                        padding: 0;
+                        cursor: pointer;
+                    }
+                    #fxnChatFoldersRail[data-pos="top"] .fxn-cf-add-btn {
+                        width: 32px;
+                        height: 32px;
+                    }
+                    html.fxn-custom-theme-off #fxnChatFoldersRail[data-pos="left"],
+                    html.fxn-theme-light #fxnChatFoldersRail[data-pos="left"],
+                    html.fxn-popup-theme-light #fxnChatFoldersRail[data-pos="left"],
+                    html.fxn-custom-theme-off #fxnChatFoldersRail[data-pos="top"],
+                    html.fxn-theme-light #fxnChatFoldersRail[data-pos="top"],
+                    html.fxn-popup-theme-light #fxnChatFoldersRail[data-pos="top"] {
+                        background: rgba(241, 245, 249, 0.88);
+                        border-color: rgba(15, 23, 42, 0.09);
+                    }
+                    html.fxn-custom-theme-off #fxnChatFoldersRail .fxn-cf-tab,
+                    html.fxn-theme-light #fxnChatFoldersRail .fxn-cf-tab,
+                    html.fxn-popup-theme-light #fxnChatFoldersRail .fxn-cf-tab,
+                    html.fxn-custom-theme-off #fxnChatFoldersRail .fxn-cf-add-btn,
+                    html.fxn-theme-light #fxnChatFoldersRail .fxn-cf-add-btn,
+                    html.fxn-popup-theme-light #fxnChatFoldersRail .fxn-cf-add-btn {
+                        color: #475569;
+                    }
+                    .chat-full .contact-list { transition: opacity 100ms ease; }
+                    ${cfActiveId !== 'all' ? '.chat-full:not(.fxn-cf-filtered) .contact-list { opacity: 0 !important; }' : ''}
+                `;
+
+                let cfSnapshot = null;
+                if (cfSnapshotRaw) {
+                    const parsed = JSON.parse(cfSnapshotRaw);
+                    if (Array.isArray(parsed) && parsed.length > 0) cfSnapshot = parsed;
+                }
+                const mountEarlyRail = () => {
+                    const chatFull = document.querySelector('.chat-full');
+                    const chatContacts = chatFull?.querySelector?.('.chat-contacts');
+                    const contactList = chatContacts?.querySelector?.('.contact-list');
+                    if (!chatFull || !chatContacts || !contactList) return false;
+                    if (document.getElementById('fxnChatFoldersRail')) return true;
+
+                    const effPos = (window.innerWidth || 1280) <= 991 ? 'top' : 'left';
+                    chatFull.classList.add('fxn-cf-enabled', `fxn-cf-pos-${effPos}`);
+
+                    if (cfSnapshot) {
+                        const rail = document.createElement('aside');
+                        rail.id = 'fxnChatFoldersRail';
+                        rail.className = 'fxn-cf-rail';
+                        rail.setAttribute('aria-label', 'Папки чатов');
+                        rail.dataset.pos = effPos;
+
+                        const resolvedActive = cfSnapshot.some(f => f && f.id === cfActiveId) ? cfActiveId : cfSnapshot[0].id;
+                        const tabsHtml = cfSnapshot.map(f => {
+                            if (!f || !f.id) return '';
+                            const isActive = f.id === resolvedActive;
+                            const isOrder = f.rule === 'unconfirmed' || f.rule === 'unconfirmed_sales' || f.rule === 'unconfirmed_purchases';
+                            const colorStyle = f.color ? ` style="--fxn-cf-folder-color:${escapeEarlyHtml(f.color)};"` : '';
+                            return `<button type="button" class="fxn-cf-tab${isActive ? ' active' : ''}${isOrder ? ' is-order-tab' : ''}" role="tab" draggable="true" aria-selected="${isActive ? 'true' : 'false'}" data-folder-id="${escapeEarlyHtml(f.id)}" title="${escapeEarlyHtml(f.name)}"${colorStyle}><span class="fxn-cf-glyph" aria-hidden="true">${escapeEarlyHtml(f.icon || '❖')}</span><span class="fxn-cf-lbl">${escapeEarlyHtml(f.name)}</span><span class="fxn-cf-badge" data-badge-for="${escapeEarlyHtml(f.id)}" hidden></span></button>`;
+                        }).join('');
+
+                        rail.innerHTML = `<div class="fxn-cf-list" role="tablist" aria-label="Папки">${tabsHtml}</div><div class="fxn-cf-foot"><button type="button" class="fxn-cf-add-btn" title="Создать папку" aria-label="Создать папку"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M8 3v10M3 8h10"/></svg></button></div>`;
+
+                        if (effPos === 'top') {
+                            const header = chatContacts.querySelector('.chat-full-header');
+                            if (header && header.insertAdjacentElement) {
+                                header.insertAdjacentElement('afterend', rail);
+                            } else {
+                                chatContacts.insertBefore(rail, contactList);
+                            }
+                        } else {
+                            chatFull.insertBefore(rail, chatContacts);
+                        }
+                    }
+                    return true;
+                };
+
+                if (!mountEarlyRail() && typeof MutationObserver !== 'undefined' && document.documentElement) {
+                    const cfObserver = new MutationObserver(() => {
+                        if (mountEarlyRail()) cfObserver.disconnect();
+                    });
+                    cfObserver.observe(document.documentElement, { childList: true, subtree: true });
+                    setTimeout(() => { try { cfObserver.disconnect(); } catch (_) {} }, 1500);
+                }
+
+                // Safety net: never leave contact list invisible
+                setTimeout(() => {
+                    const el = document.getElementById(CHAT_FOLDERS_EARLY_STYLE_ID);
+                    if (el) el.remove();
+                }, 1200);
+            }
+        } catch (_) {}
     }
 
     // Перемещаем стили в head когда он будет готов, чтобы они были в самом низу каскада
@@ -1113,6 +1847,10 @@
             const blurEl = document.getElementById(BLUR_STYLE_ID);
             if (blurEl && document.head && blurEl.parentNode !== document.head) {
                 document.head.appendChild(blurEl);
+            }
+            const cfEarlyEl = document.getElementById(CHAT_FOLDERS_EARLY_STYLE_ID);
+            if (cfEarlyEl && document.head && cfEarlyEl.parentNode !== document.head) {
+                document.head.appendChild(cfEarlyEl);
             }
         });
     }
@@ -1160,8 +1898,8 @@
                 bgImage 
             };
 
-            // Обновляем кеш
-            setCachedThemeData(enableCustomTheme, settings);
+            // Обновляем кеш (включая безопасный кеш обоев)
+            setCachedThemeData(enableCustomTheme, settings, bgImage);
 
             const popupTheme = data.foxenPopupTheme || (data.foxenTheme?.menuTransparent ? 'transparent' : (cached.popupTheme || 'dark'));
             const accentColor = data.foxenAccentColor || data.foxenHeaderButtonStyles?.color || cached.accent || '#c026d3';
@@ -1300,11 +2038,29 @@
 
             // Отключенные функции
             const disabled = Array.isArray(data.foxenDisabledFeatures) ? data.foxenDisabledFeatures : [];
+            const cfIsDisabled = disabled.includes('chat_folders');
+            try {
+                sessionStorage.setItem('foxen_cf_enabled', cfIsDisabled ? '0' : '1');
+                localStorage.setItem('foxen_cf_enabled', cfIsDisabled ? '0' : '1');
+            } catch (_) {}
+            if (cfIsDisabled) {
+                const earlyCfStyle = document.getElementById(CHAT_FOLDERS_EARLY_STYLE_ID);
+                if (earlyCfStyle) earlyCfStyle.remove();
+                const earlyCfRail = document.getElementById('fxnChatFoldersRail');
+                if (earlyCfRail) earlyCfRail.remove();
+                const cfWrap = document.querySelector('.chat-full');
+                if (cfWrap) cfWrap.classList.remove('fxn-cf-enabled', 'fxn-cf-pos-left', 'fxn-cf-pos-top', 'fxn-cf-filtered');
+            }
             if (disabled.length) {
                 const selectors = disabled.map(id => SELECTOR_MAP[id]).filter(Boolean);
                 if (selectors.length) {
+                    const boosted = selectors
+                        .flatMap(s => s.split(','))
+                        .map(s => s.trim())
+                        .filter(Boolean)
+                        .map(s => (/^(?:html|body)\b/i.test(s) ? s : `html body ${s}`));
                     const offStyle = ensureStyle(DISABLED_FEATURES_STYLE_ID);
-                    offStyle.textContent = selectors.join(', ') + ' { display: none !important; }';
+                    offStyle.textContent = boosted.join(', ') + ' { display: none !important; }';
                 }
             }
 
@@ -1397,6 +2153,9 @@
                                 localStorage.setItem('foxen_glass_blur', String(newBlur));
                             } catch (_) {}
                             root.style.setProperty('--fxn-glass-blur', `${newBlur}px`);
+                        }
+                        if (changes.foxenThemeBgImage) {
+                            cacheBgImageSafely(changes.foxenThemeBgImage.newValue || '');
                         }
                         if (changes.headerPositionBottom || changes.foxenTheme) {
                             const newBottom = changes.headerPositionBottom?.newValue === true || changes.foxenTheme?.newValue?.headerPosition === 'bottom';

@@ -524,6 +524,7 @@ async function loadSavedSettings() {
         'foxenAccounts', 'showSalesStats', 'showFinanceStats', 'hideBalance', 'viewSellersPromo', 'notificationSound', 'notificationVolume',
         'foxenDiscord',
         'foxenSelectiveBumpEnabled', 'foxenSelectedBumpCategories', 'foxenBumpOnlyAutoDelivery',
+        'foxenExcludedBumpCategories',
         'autoReviewEnabled', 'reviewTemplates', 'greetingEnabled', 'greetingText', 'keywordsEnabled', 'keywords',
         'foxenIdentifierEnabled',
         'foxenBuyerHistory',
@@ -545,7 +546,9 @@ async function loadSavedSettings() {
         logoutLink.parentElement.insertAdjacentElement('afterend', cleanLogoutItem);
         cleanLogoutItem.querySelector('a').addEventListener('click', (e) => {
             e.preventDefault();
-            chrome.runtime.sendMessage({ action: 'deleteCookiesAndReload' });
+            if (confirm('Выйти из аккаунта FunPay и очистить куки?')) {
+                chrome.runtime.sendMessage({ action: 'deleteCookiesAndReload' });
+            }
         });
     }
 
@@ -557,37 +560,34 @@ async function loadSavedSettings() {
     const windowEl = toolsPopup?.querySelector('.window') || toolsPopup;
     const isMobileDevice = (typeof window.fxnIsMobileDevice === 'function' ? window.fxnIsMobileDevice() : (window.innerWidth <= 992));
     if (windowEl && !isMobileDevice) {
-        if (settings.foxenPopupDragged && settings.foxenPopupPosition) {
-            let left = parseFloat(settings.foxenPopupPosition.left);
-            let top = parseFloat(settings.foxenPopupPosition.top);
-            if (!isNaN(left) && !isNaN(top)) {
-                left = Math.max(0, Math.min(left, window.innerWidth - 680));
-                top = Math.max(0, Math.min(top, window.innerHeight - 480));
-                windowEl.classList.add('no-transform');
-                windowEl.classList.add('fxn-dragged');
-                windowEl.style.setProperty('position', 'fixed', 'important');
-                windowEl.style.setProperty('margin', '0', 'important');
-                windowEl.style.setProperty('left', `${Math.round(left)}px`, 'important');
-                windowEl.style.setProperty('top', `${Math.round(top)}px`, 'important');
-            }
-        }
+        const geoPatch = {
+            dragged: !!(settings.foxenPopupDragged && settings.foxenPopupPosition),
+            left: settings.foxenPopupPosition?.left,
+            top: settings.foxenPopupPosition?.top
+        };
         if (settings.foxenPopupSize) {
             const wVal = parseInt(settings.foxenPopupSize.width, 10);
             const hVal = parseInt(settings.foxenPopupSize.height, 10);
             if (!isNaN(wVal) && wVal >= 680) {
-                windowEl.style.setProperty('width', `${wVal}px`, 'important');
+                geoPatch.width = wVal;
             } else {
                 try {
                     const storage = (typeof browser !== 'undefined' ? browser : chrome).storage;
                     if (storage && storage.local) storage.local.remove('foxenPopupSize');
                 } catch (_) {}
-                windowEl.style.removeProperty('width');
+                geoPatch.width = null;
             }
             if (!isNaN(hVal) && hVal >= 480) {
-                windowEl.style.setProperty('height', `${hVal}px`, 'important');
+                geoPatch.height = hVal;
             } else {
-                windowEl.style.removeProperty('height');
+                geoPatch.height = null;
             }
+        }
+        if (typeof window.__fxnApplyPopupGeometry === 'function') {
+            window.__fxnApplyPopupGeometry(windowEl, geoPatch, { suppressTransition: true });
+        }
+        if (typeof window.__fxnWriteCachedPopupGeometry === 'function') {
+            window.__fxnWriteCachedPopupGeometry(geoPatch);
         }
     } else if (windowEl && isMobileDevice) {
         windowEl.classList.add('mobile-fullscreen', 'fullscreen');
@@ -663,6 +663,11 @@ async function loadSavedSettings() {
     if (bumpCd) bumpCd.value = settings.autoBumpCooldown || 245;
     fxnSetCheck('selectiveBumpEnabled', settings.foxenSelectiveBumpEnabled === true);
     fxnSetCheck('bumpOnlyAutoDelivery', settings.foxenBumpOnlyAutoDelivery === true);
+    const exclBadge = document.getElementById('fxnBumpExcludedCount');
+    if (exclBadge) {
+        const c = Array.isArray(settings.foxenExcludedBumpCategories) ? settings.foxenExcludedBumpCategories.length : 0;
+        exclBadge.textContent = c ? `(исключено: ${c})` : '';
+    }
     fxnSetCheck('foxenSmartBumpEnabled', settings.foxenSmartBumpEnabled === true);
     fxnSetCheck('fxnSeparateInactiveLots', settings.separateInactiveLots !== false);
 
@@ -832,60 +837,10 @@ async function loadSavedSettings() {
         setupClickFxHandlers();
     }
     
-    // Screen Particles
-    const pSt = await (typeof browser !== 'undefined' ? browser : chrome).storage.local.get([
-        'foxenParticleEnabled', 'foxenParticlePreset', 'foxenParticleCount', 'foxenParticleSpeed'
-    ]);
-    fxnSetCheck('foxenParticleEnabled', pSt.foxenParticleEnabled === true);
-    const pControls = document.getElementById('foxenParticleControls');
-    if (pControls) pControls.style.display = pSt.foxenParticleEnabled === true ? 'flex' : 'none';
-
-    const pPreset = document.getElementById('foxenParticlePreset');
-    if (pPreset) pPreset.value = pSt.foxenParticlePreset || 'snow';
-    const pCount = document.getElementById('foxenParticleCount');
-    if (pCount) pCount.value = pSt.foxenParticleCount || 40;
-    const pCountVal = document.getElementById('foxenParticleCountValue');
-    if (pCountVal) pCountVal.textContent = pSt.foxenParticleCount || 40;
-
-    const pSpeed = document.getElementById('foxenParticleSpeed');
-    if (pSpeed) pSpeed.value = pSt.foxenParticleSpeed || 1.0;
-    const pSpeedVal = document.getElementById('foxenParticleSpeedValue');
-    if (pSpeedVal) pSpeedVal.textContent = `${pSt.foxenParticleSpeed || 1.0}x`;
-
-    const bindParticleInputs = () => {
-        const pEnEl = document.getElementById('foxenParticleEnabled');
-        if (pEnEl && !pEnEl.dataset.fxnBound) {
-            pEnEl.dataset.fxnBound = '1';
-            const handleParticleToggle = () => {
-                const en = pEnEl.classList.contains('on') || pEnEl.checked;
-                if (pControls) pControls.style.display = en ? 'flex' : 'none';
-                (typeof browser !== 'undefined' ? browser : chrome).storage.local.set({ foxenParticleEnabled: en });
-            };
-            pEnEl.addEventListener('change', handleParticleToggle);
-            pEnEl.addEventListener('click', () => setTimeout(handleParticleToggle, 20));
-        }
-        if (pPreset && !pPreset.dataset.fxnBound) {
-            pPreset.dataset.fxnBound = '1';
-            pPreset.addEventListener('change', () => {
-                (typeof browser !== 'undefined' ? browser : chrome).storage.local.set({ foxenParticlePreset: pPreset.value });
-            });
-        }
-        if (pCount && !pCount.dataset.fxnBound) {
-            pCount.dataset.fxnBound = '1';
-            pCount.addEventListener('input', () => {
-                if (pCountVal) pCountVal.textContent = pCount.value;
-                (typeof browser !== 'undefined' ? browser : chrome).storage.local.set({ foxenParticleCount: Number(pCount.value) });
-            });
-        }
-        if (pSpeed && !pSpeed.dataset.fxnBound) {
-            pSpeed.dataset.fxnBound = '1';
-            pSpeed.addEventListener('input', () => {
-                if (pSpeedVal) pSpeedVal.textContent = `${pSpeed.value}x`;
-                (typeof browser !== 'undefined' ? browser : chrome).storage.local.set({ foxenParticleSpeed: Number(pSpeed.value) });
-            });
-        }
-    };
-    bindParticleInputs();
+    // Screen Particles (unified handler owned by particle_fx.js)
+    if (typeof window.setupParticleFxUI === 'function') {
+        await window.setupParticleFxUI();
+    }
 
     const customCursorSettings = settings.foxenCustomCursor || {};
     const customCursorDefaults = { enabled: false, image: null, size: 32, opacity: 100, hideSystem: true };

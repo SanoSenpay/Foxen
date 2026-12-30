@@ -124,19 +124,15 @@
     }
 
     // Сохранение и загрузка настроек
-    function loadSavedSettings() {
-        return new Promise((resolve) => {
-            try {
-                const api = (typeof browser !== 'undefined' && browser.storage) ? browser : chrome;
-                if (api && api.storage && api.storage.local) {
-                    api.storage.local.get([STORAGE_KEY], (res) => {
-                        resolve(res && res[STORAGE_KEY] ? res[STORAGE_KEY] : null);
-                    });
-                    return;
-                }
-            } catch (_) {}
-            resolve(null);
-        });
+    async function loadSavedSettings() {
+        try {
+            const api = (typeof browser !== 'undefined' && browser.storage) ? browser : chrome;
+            if (api && api.storage && api.storage.local) {
+                const res = await api.storage.local.get([STORAGE_KEY]);
+                return res && res[STORAGE_KEY] ? res[STORAGE_KEY] : null;
+            }
+        } catch (_) {}
+        return null;
     }
 
     let saveTimer = null;

@@ -85,9 +85,14 @@
     }
 
     function init() {
+        if (!/\/lots\/offerEdit/.test(window.location.pathname) && !document.querySelector('form.form-offer-editor')) return;
         run();
         const root = document.getElementById('content') || document.body;
-        new MutationObserver(run).observe(root, { childList: true, subtree: true });
+        let deb = null;
+        new MutationObserver(() => {
+            if (deb) return;
+            deb = setTimeout(() => { deb = null; run(); }, 250);
+        }).observe(root, { childList: true, subtree: true });
     }
 
     if (document.readyState === 'loading') {

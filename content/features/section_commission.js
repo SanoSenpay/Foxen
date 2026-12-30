@@ -183,7 +183,8 @@
   }
 
   function boot() {
-    if (isLotsPage()) run();
+    if (!isLotsPage()) return;
+    run();
     function needsRun() {
       if (!isLotsPage()) return false;
       if (!document.querySelector('.fxn-comm')) return true;
@@ -191,10 +192,25 @@
       for (const p of prices) { if (!p.querySelector('.fxn-realprice')) return true; }
       return false;
     }
-    const obs = new MutationObserver(() => { if (needsRun()) run(); });
-    try { obs.observe(document.body, { childList: true, subtree: true }); } catch {}
+    let deb = null;
+    const obs = new MutationObserver(() => {
+      if (deb) return;
+      deb = setTimeout(() => {
+        deb = null;
+        if (needsRun()) run();
+      }, 300);
+    });
+    try { obs.observe(document.getElementById('content') || document.body, { childList: true, subtree: true }); } catch {}
     let last = location.pathname;
-    setInterval(() => { if (location.pathname !== last) { last = location.pathname; cache.clear(); if (isLotsPage()) run(); } }, 700);
+    const onNav = () => {
+      if (location.pathname !== last) {
+        last = location.pathname;
+        cache.clear();
+        if (isLotsPage()) run();
+      }
+    };
+    window.addEventListener('popstate', onNav);
+    window.addEventListener('hashchange', onNav);
   }
 
   // мгновенное применение при переключении галок в настройках (без перезагрузки)

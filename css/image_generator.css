@@ -9,8 +9,8 @@
     background-color: var(--fxn-scrim-bg, rgba(0, 0, 0, 0.65));
     justify-content: center;
     align-items: center;
-    backdrop-filter: blur(var(--fxn-scrim-blur, 14px));
-    -webkit-backdrop-filter: blur(var(--fxn-scrim-blur, 14px));
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
     animation: ig-fade-in 0.22s cubic-bezier(0.16, 1, 0.3, 1);
 }
 @keyframes ig-fade-in { from { opacity: 0; } to { opacity: 1; } }
@@ -19,6 +19,9 @@
     background: var(--fxn-content-color, #121316);
     backdrop-filter: blur(var(--fxn-glass-blur, 16px)) saturate(160%);
     -webkit-backdrop-filter: blur(var(--fxn-glass-blur, 16px)) saturate(160%);
+    transform: translateZ(0);
+    backface-visibility: hidden;
+    -webkit-backface-visibility: hidden;
     border-radius: var(--fxn-radius-lg, 16px);
     box-shadow: var(--fxn-shadow, 0 24px 64px rgba(0,0,0,0.6));
     display: flex;

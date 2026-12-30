@@ -20,7 +20,7 @@ const OUTPUT_EFFECTS = path.resolve(__dirname, '../effects.json');
 const OUTPUT_PROFILES = path.resolve(__dirname, '../public_profiles.json');
 
 const REDIS_URL = (process.env.UPSTASH_REDIS_REST_URL || 'https://quality-fox-175189.upstash.io').replace(/\/+$/, '');
-const REDIS_TOKEN = process.env.UPSTASH_REDIS_REST_TOKEN || 'gQAAAAAAAqxVAAIgcDE2OWQzZDAzMzcyZDQ0ZTY4ODZhNmJhN2IzM2VhZTFlZQ';
+const REDIS_TOKEN = process.env.UPSTASH_REDIS_REST_TOKEN || '';
 
 const ADMIN_FOXEN_IDS = new Set(['FX-000000', 'FX-000001', 'FX-774724', 'FX-15508026']);
 const ADMIN_FP_USER_IDS = new Set(['13781813', '15508026']);
@@ -76,85 +76,47 @@ function parseHash(res) {
  * Fetch and validate active subscribers from Upstash Redis
  */
 async function fetchActiveSubscribersFromRedis() {
-    console.log('[Foxen Sync] Fetching subscribers from Upstash Redis...');
-    const memberIds = await executeRedis(['SMEMBERS', 'subscribers:set']);
+    console.log('[Foxen Sync] Fetching subscribers from Upstash Redis (premium:list)...');
     const activeSubscribers = new Map();
-
-    if (!Array.isArray(memberIds) || memberIds.length === 0) {
-        console.log('[Foxen Sync] No members in subscribers:set, checking individual keys...');
-        return activeSubscribers;
-    }
-
     const now = Date.now();
 
-    for (const rawId of memberIds) {
+    // Canonical source of truth: HGETALL premium:list (1 single Redis request)
+    const rawPremiumList = await executeRedis(['HGETALL', 'premium:list']);
+    const premiumMap = parseHash(rawPremiumList) || {};
+    for (const [rawId, valStr] of Object.entries(premiumMap)) {
         const cleanId = String(rawId).trim();
         if (!cleanId) continue;
+        try {
+            const parsed = typeof valStr === 'string' ? JSON.parse(valStr) : valStr;
+            if (!parsed || typeof parsed !== 'object') continue;
+            const isLifetime = Boolean(parsed.is_lifetime || parsed.plan === 'lifetime');
+            let isActive = false;
+            if (parsed.is_active === false) {
+                isActive = false;
+            } else if (isLifetime) {
+                isActive = true;
+            } else if (parsed.expires_at) {
+                const expMs = new Date(parsed.expires_at).getTime();
+                isActive = !isNaN(expMs) && expMs > now;
+            } else {
+                isActive = Boolean(parsed.is_active);
+            }
 
-        let sub = null;
-        // 1. Проверяем Hash sub:<id>
-        const hashRes = await executeRedis(['HGETALL', `sub:${cleanId}`]);
-        const parsedHash = parseHash(hashRes);
-        if (parsedHash && Object.keys(parsedHash).length > 0) {
-            sub = {
+            if (!isActive) {
+                console.log(`[Foxen Sync] Subscription in premium:list for ${cleanId} expired/inactive. Removing...`);
+                await executeRedis(['HDEL', 'premium:list', cleanId]);
+                continue;
+            }
+
+            activeSubscribers.set(cleanId, {
                 funpay_id: cleanId,
-                username: parsedHash.username || null,
-                is_active: parsedHash.is_active === 'true' || parsedHash.is_active === true,
-                is_lifetime: parsedHash.is_lifetime === 'true' || parsedHash.is_lifetime === true || parsedHash.plan === 'lifetime',
-                expires_at: parsedHash.expires_at || null,
-                plan: parsedHash.plan || 'premium'
-            };
-        }
-
-        // 2. Fallback: проверяем sub:fp:<id> (JSON-строка)
-        if (!sub) {
-            const strRes = await executeRedis(['GET', `sub:fp:${cleanId}`]);
-            if (strRes) {
-                try {
-                    const parsed = typeof strRes === 'string' ? JSON.parse(strRes) : strRes;
-                    sub = {
-                        funpay_id: cleanId,
-                        username: parsed.username || null,
-                        is_active: Boolean(parsed.is_active),
-                        is_lifetime: Boolean(parsed.is_lifetime),
-                        expires_at: parsed.expires_at || null,
-                        plan: parsed.plan || 'premium'
-                    };
-                } catch (_) {}
-            }
-        }
-
-        if (!sub) {
-            // Ключа нет в Redis - удаляем из subscribers:set
-            console.log(`[Foxen Sync] Subscriber ${cleanId} has no key in Redis. Removing from set...`);
-            await executeRedis(['SREM', 'subscribers:set', cleanId]);
-            continue;
-        }
-
-        // Проверяем срок действия
-        let isActive = false;
-        if (sub.is_lifetime) {
-            isActive = true;
-        } else if (sub.expires_at) {
-            const expMs = new Date(sub.expires_at).getTime();
-            isActive = !isNaN(expMs) && expMs > now;
-        } else {
-            isActive = Boolean(sub.is_active);
-        }
-
-        if (!isActive) {
-            // ТРЕБОВАНИЕ: если подписка истекла, удаляем из базы Redis
-            console.log(`[Foxen Sync] Subscription for ${cleanId} expired. Purging from Redis...`);
-            await executeRedis(['DEL', `sub:${cleanId}`]);
-            await executeRedis(['DEL', `sub:fp:${cleanId}`]);
-            await executeRedis(['SREM', 'subscribers:set', cleanId]);
-            if (sub.username) {
-                await executeRedis(['DEL', `idx:nick:${sub.username.toLowerCase()}`]);
-            }
-            continue;
-        }
-
-        activeSubscribers.set(cleanId, sub);
+                username: parsed.username || null,
+                is_active: true,
+                is_lifetime: isLifetime,
+                expires_at: parsed.expires_at || null,
+                plan: parsed.plan || 'premium'
+            });
+        } catch (_) {}
     }
 
     console.log(`[Foxen Sync] Active valid subscribers in Redis: ${activeSubscribers.size}`);
@@ -267,7 +229,7 @@ async function run() {
             if (typeof bannerId === 'string' && (bannerId.startsWith('http://') || bannerId.startsWith('https://'))) {
                 bannerUrl = bannerId;
             } else if (typeof bannerId === 'string' && /^FXNB-\d+$/i.test(bannerId.trim())) {
-                bannerUrl = `https://cdn.foxen.site/download/Catalog/Banners/${bannerId.trim().toUpperCase()}.png`;
+                bannerUrl = `https://cdn.foxen.cc/download/Catalog/Banners/${bannerId.trim().toUpperCase()}.png`;
             } else if (/\.(gif|png|jpg|jpeg|webp)$/i.test(bannerId)) {
                 bannerUrl = `https://raw.githubusercontent.com/SanoSenpay/FoxenThemes/main/banners/${bannerId}`;
             } else if (["banner1", "banner2", "banner3", "foxen_blackhole", "foxen_blackhole2"].includes(bannerId) || String(bannerId).includes("anim") || String(bannerId).includes("gif")) {
@@ -355,16 +317,36 @@ async function run() {
 
     const timestamp = new Date().toISOString();
 
-    // 1. Write effects.json
-    const effectsPayload = {
-        _updated: timestamp,
-        _count: Object.keys(effectsRegistry).length,
-        version: 1,
-        registry: effectsRegistry,
-        users: effectsRegistry
-    };
-    fs.writeFileSync(OUTPUT_EFFECTS, JSON.stringify(effectsPayload, null, 2), 'utf-8');
-    console.log(`[Foxen Sync] Saved ${effectsPayload._count} entries to effects.json`);
+    // 1. Write compact v2 effects.json (prefer live Worker /api/nicknames/all when available)
+    let effectsPayload = null;
+    try {
+        const apiRes = await fetch('https://api.foxen.cc/api/nicknames/all');
+        if (apiRes.ok) {
+            const apiJson = await apiRes.json();
+            if (apiJson && apiJson.v === 2 && apiJson.n && typeof apiJson.n === 'object') {
+                effectsPayload = apiJson;
+            }
+        }
+    } catch (_) {}
+
+    if (!effectsPayload) {
+        const compactN = {};
+        const compactA = {};
+        for (const [k, item] of Object.entries(effectsRegistry)) {
+            const uid = item.fp_user_id ? String(item.fp_user_id).trim() : (/^\d+$/.test(k) ? k : '');
+            const effId = item.effect?.id;
+            if (uid && effId) compactN[uid] = String(effId);
+            if (uid && item.username) compactA[cleanUser(item.username)] = uid;
+        }
+        effectsPayload = {
+            v: 2,
+            t: Math.floor(Date.now() / 1000),
+            n: compactN,
+            a: compactA
+        };
+    }
+    fs.writeFileSync(OUTPUT_EFFECTS, JSON.stringify(effectsPayload), 'utf-8');
+    console.log(`[Foxen Sync] Saved compact v2 snapshot (${Object.keys(effectsPayload.n || {}).length} users) to effects.json`);
 
     // 2. Write public_profiles.json
     const publicProfilesPayload = {

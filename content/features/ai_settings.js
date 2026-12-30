@@ -21,13 +21,13 @@ async function initializeAISettings() {
 
     // Default models per provider
     const DEFAULT_MODELS = {
-        gemini:     'gemini-2.5-flash',
+        gemini:     'gemini-helium',
         openai:     'gpt-4o-mini',
         openrouter: 'google/gemini-2.0-flash-exp:free'
     };
 
     const MODEL_HINTS = {
-        gemini:     '⚡ Умный каскад: если на модели кончатся лимиты (429/RPM), Foxen мгновенно переключится на следующую (2.5 Flash → 2.5 Flash Lite → 3.7 Flash → 2.0 Flash → 1.5 Flash).',
+        gemini:     '⚡ Умный каскад бесплатных моделей: при лимите (429/RPM) Foxen мгновенно переключится на следующую (Helium → 4 Hydrogen → 3.8 Flash → 3.6 Flash → 3.5 Flash-Lite → 3.1 Flash-Lite → Gemma 4 31B/26B).',
         openai:     'Дешевле: gpt-4o-mini · Качественнее: gpt-4o (при лимитах пробует gpt-4o-mini)',
         openrouter: 'Бесплатные модели с авто-каскадом: google/gemini-2.0-flash-exp:free · meta-llama/llama-3.3-70b-instruct:free · deepseek/deepseek-chat:free'
     };

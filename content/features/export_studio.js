@@ -1381,10 +1381,10 @@
     function makeBtnSales() {
         const b = document.createElement('button');
         b.type = 'button';
-        b.className = 'btn btn-default fxn-es-trigger';
+        b.className = 'fp-pill-btn fxn-es-trigger';
         b.id = 'fxn-es-open';
         b.title = 'Студия экспорта — XLSX, DOCX, PDF, CSV, JSON';
-        b.textContent = 'Экспорт';
+        b.innerHTML = '<span class="material-symbols-rounded" aria-hidden="true">download</span><span>Экспорт</span>';
         return b;
     }
     function makeBtnFinance() {
@@ -1393,7 +1393,7 @@
         b.className = 'fxn-fin-btn fxn-es-trigger';
         b.id = 'fxn-es-open';
         b.title = 'Студия экспорта — XLSX, DOCX, PDF, CSV, JSON';
-        b.textContent = 'Экспорт';
+        b.innerHTML = '<span class="material-symbols-rounded" aria-hidden="true">download</span><span>Экспорт</span>';
         return b;
     }
 

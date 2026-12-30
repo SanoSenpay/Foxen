@@ -7,9 +7,11 @@
     const WRAP_ID  = 'fp-rmthub-form';
     const INPUT_ID = 'fp-rmthub-input';
     const DROP_ID  = 'fp-rmthub-drop';
+    const FEATURE_ID = 'rmthub_seller_search';
 
     let debTimer = null;
     let busy     = false;
+    let _rmthubDisabled = false;
 
     // ── Extra styles only for the card dropdown ───────────────────────────────
     // The form itself reuses FunPay's own CSS classes (form-control, dropdown-menu, etc.)
@@ -22,9 +24,9 @@
         .fp-rmthub-form {
             display: inline-flex !important;
             align-items: center !important;
-            gap: 4px !important;
-            margin-top: 13px !important;
-            margin-bottom: 13px !important;
+            gap: 5px !important;
+            margin-top: 0 !important;
+            margin-bottom: 0 !important;
             margin-left: 0 !important;
             margin-right: 0 !important;
             padding: 0 !important;
@@ -35,18 +37,18 @@
         }
         @media (max-width: 991px) {
             .fp-rmthub-form {
-                margin-top: 8px !important;
-                margin-bottom: 8px !important;
+                margin-top: 0 !important;
+                margin-bottom: 0 !important;
             }
         }
         @media (max-width: 767px) {
             .fp-rmthub-form {
-                margin-top: 8px !important;
-                margin-bottom: 8px !important;
+                margin-top: 0 !important;
+                margin-bottom: 0 !important;
                 margin-left: 0 !important;
                 margin-right: 0 !important;
                 padding: 0 !important;
-                gap: 3px !important;
+                gap: 4px !important;
             }
         }
         .fp-rmthub-wrap {
@@ -58,20 +60,35 @@
             box-sizing: border-box !important;
         }
         #fp-rmthub-input {
-            width: 112px !important;
+            width: 96px !important;
             height: 34px !important;
-            padding: 6px 12px !important;
-            border-radius: 9px !important;
-            background: rgba(255, 255, 255, 0.05) !important;
+            padding: 0 12px !important;
+            border-radius: 10px !important;
+            background: rgba(255, 255, 255, 0.06) !important;
             border: 1px solid rgba(255, 255, 255, 0.1) !important;
             color: #f3f4f6 !important;
             box-sizing: border-box !important;
             transition: all 0.2s ease !important;
             outline: none !important;
-            font-size: 12px !important;
+            font-size: 12.5px !important;
             line-height: normal !important;
             text-overflow: ellipsis !important;
             box-shadow: none !important;
+        }
+        .fxn-nav-search-popover .fp-rmthub-form {
+            display: flex !important;
+            flex: 1 1 170px !important;
+            width: auto !important;
+            min-width: 0 !important;
+            margin: 0 !important;
+        }
+        .fxn-nav-search-popover .fp-rmthub-wrap {
+            flex: 1 1 auto !important;
+            min-width: 0 !important;
+        }
+        .fxn-nav-search-popover #fp-rmthub-input {
+            width: 100% !important;
+            flex: 1 1 auto !important;
         }
         @media (max-width: 991px) {
             #fp-rmthub-input {
@@ -112,9 +129,9 @@
             min-width: 34px !important;
             padding: 0 !important;
             margin: 0 !important;
-            border-radius: 9px !important;
+            border-radius: 10px !important;
             cursor: pointer !important;
-            background: rgba(255, 255, 255, 0.05) !important;
+            background: rgba(255, 255, 255, 0.06) !important;
             border: 1px solid rgba(255, 255, 255, 0.1) !important;
             color: var(--fxn-theme-text-color, #d1d5db) !important;
             transition: all 0.2s ease !important;
@@ -542,8 +559,21 @@
         }
     }, { passive: true });
 
+    function getExtApi() {
+        return (typeof browser !== 'undefined' && browser.storage)
+            ? browser
+            : (typeof chrome !== 'undefined' && chrome.storage ? chrome : null);
+    }
+
+    function unmount() {
+        closeDrop();
+        document.getElementById(WRAP_ID)?.remove();
+        document.getElementById(DROP_ID)?.remove();
+    }
+
     // ── Mount - insert after the game search form, with multiple fallbacks ─────
     function mount() {
+        if (_rmthubDisabled) return;
         if (document.getElementById(WRAP_ID)) return;
         // Try multiple possible anchor points (FunPay occasionally changes their markup)
         const anchor =
@@ -557,9 +587,40 @@
         anchor.insertAdjacentElement('afterend', buildForm());
     }
 
-    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', mount);
-    else mount();
-    setTimeout(mount, 800);
+    async function init() {
+        const extApi = getExtApi();
+        if (extApi?.storage?.local) {
+            try {
+                const data = await Promise.resolve(extApi.storage.local.get('foxenDisabledFeatures'));
+                const disabled = Array.isArray(data?.foxenDisabledFeatures) ? data.foxenDisabledFeatures : [];
+                _rmthubDisabled = disabled.includes(FEATURE_ID);
+            } catch (_) {}
+        }
+
+        if (_rmthubDisabled) {
+            unmount();
+        } else {
+            mount();
+            setTimeout(() => { if (!_rmthubDisabled) mount(); }, 800);
+        }
+
+        if (extApi?.storage?.onChanged) {
+            extApi.storage.onChanged.addListener((changes, area) => {
+                if (area !== 'local' || !changes.foxenDisabledFeatures) return;
+                const disabled = Array.isArray(changes.foxenDisabledFeatures.newValue)
+                    ? changes.foxenDisabledFeatures.newValue
+                    : [];
+                const nextDisabled = disabled.includes(FEATURE_ID);
+                if (nextDisabled === _rmthubDisabled) return;
+                _rmthubDisabled = nextDisabled;
+                if (_rmthubDisabled) unmount();
+                else mount();
+            });
+        }
+    }
+
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
+    else init();
 
     window.initRMTHubSearch = mount;
 })();

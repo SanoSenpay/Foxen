@@ -56,8 +56,13 @@ let _importTimeoutId = null;
 function fxnStorageGet(keys) {
     return new Promise((resolve) => {
         try {
-            const api = (typeof browser !== 'undefined' && browser.storage) ? browser : chrome;
-            api.storage.local.get(keys, (res) => {
+            if (typeof browser !== 'undefined' && browser.storage?.local) {
+                Promise.resolve(browser.storage.local.get(keys))
+                    .then((res) => resolve(res || {}))
+                    .catch(() => resolve({}));
+                return;
+            }
+            chrome.storage.local.get(keys, (res) => {
                 if (chrome.runtime && chrome.runtime.lastError) {}
                 resolve(res || {});
             });
@@ -70,8 +75,13 @@ function fxnStorageGet(keys) {
 function fxnStorageSet(items) {
     return new Promise((resolve) => {
         try {
-            const api = (typeof browser !== 'undefined' && browser.storage) ? browser : chrome;
-            api.storage.local.set(items, () => {
+            if (typeof browser !== 'undefined' && browser.storage?.local) {
+                Promise.resolve(browser.storage.local.set(items))
+                    .then(() => resolve())
+                    .catch(() => resolve());
+                return;
+            }
+            chrome.storage.local.set(items, () => {
                 if (chrome.runtime && chrome.runtime.lastError) {}
                 resolve();
             });
@@ -84,8 +94,13 @@ function fxnStorageSet(items) {
 function fxnStorageRemove(keys) {
     return new Promise((resolve) => {
         try {
-            const api = (typeof browser !== 'undefined' && browser.storage) ? browser : chrome;
-            api.storage.local.remove(keys, () => {
+            if (typeof browser !== 'undefined' && browser.storage?.local) {
+                Promise.resolve(browser.storage.local.remove(keys))
+                    .then(() => resolve())
+                    .catch(() => resolve());
+                return;
+            }
+            chrome.storage.local.remove(keys, () => {
                 if (chrome.runtime && chrome.runtime.lastError) {}
                 resolve();
             });
@@ -266,12 +281,48 @@ async function fxnFindPhpSessId(preferredStoreId = null) {
 
 
 
+async function fxnFindCookieValue(name, preferredStoreId = null) {
+    if (preferredStoreId) {
+        let c = await fxnGetCookie('https://funpay.com/', name, preferredStoreId);
+        if (c?.value) return c;
+        let all = await fxnGetAllCookies({ name, storeId: preferredStoreId });
+        let found = (all || []).find(item => item.value);
+        if (found) return found;
+    }
+    for (const u of ['https://funpay.com/', 'https://funpay.com', 'https://www.funpay.com/', 'https://sfunpay.com/']) {
+        let c = await fxnGetCookie(u, name);
+        if (c?.value) return c;
+    }
+    for (const d of ['funpay.com', '.funpay.com', 'sfunpay.com']) {
+        const all = await fxnGetAllCookies({ domain: d });
+        const found = (all || []).find(item => item.name === name && item.value);
+        if (found) return found;
+    }
+    const byName = await fxnGetAllCookies({ name });
+    const foundByName = (byName || []).find(item => item.value);
+    if (foundByName) return foundByName;
+
+    if (typeof browser !== 'undefined' && browser.cookies && browser.cookies.getAllCookieStores) {
+        try {
+            const stores = await browser.cookies.getAllCookieStores();
+            for (const store of stores) {
+                const list = await fxnGetAllCookies({ name, storeId: store.id });
+                const f = (list || []).find(item => item.value);
+                if (f) return f;
+            }
+        } catch (_) {}
+    }
+    return null;
+}
+
 // Защита от ПАРАЛЛЕЛЬНЫХ циклов сбора. Если открыть пару вкладок /orders/ или
 // перезагрузить страницу, каждый запуск дёргал свой цикл — два цикла разом удваивают
 // нагрузку. Эти флаги не дают запуститься второму циклу.
 let _salesCycleRunning = false;
 let _purchasesCycleRunning = false;
 let _financeCycleRunning = false;
+let _salesCycleGen = 0;
+let _purchasesCycleGen = 0;
 
 // fetch с мягким ретраем на серверные ошибки FunPay (502/503/504/429). Когда у FunPay
 // «лежит» бэкенд (а это бывает — в чате жалуются, что сайт падает), один и тот же
@@ -374,26 +425,163 @@ async function fetchWithTabFallback(url, options = {}) {
 // Данные хранятся в IndexedDB (self.FPTSalesDB), а не в chrome.storage.local,
 // поэтому квота ~10 МБ больше не упирается на ~18800 заказах. Между страницами —
 // небольшая вежливая пауза, чтобы FunPay не банил IP за флуд.
+async function fetchAndParseOrdersPage(url, auth, continueToken = null, state = {}) {
+    const isNextPage = Boolean(continueToken);
+    const body = isNextPage ? new URLSearchParams({ 'continue': continueToken }) : null;
+    const cookieParts = [`golden_key=${auth.golden_key}`];
+    if (auth.phpsessid) cookieParts.push(`PHPSESSID=${auth.phpsessid}`);
+    if (auth.cy) cookieParts.push(`cy=${auth.cy}`);
+    const headers = {
+        'X-Requested-With': 'XMLHttpRequest',
+        'Cookie': cookieParts.join('; ')
+    };
+    if (isNextPage) {
+        headers['Content-Type'] = 'application/x-www-form-urlencoded; charset=UTF-8';
+    }
+    if (auth.csrf_token) {
+        headers['X-Csrf-Token'] = auth.csrf_token;
+    }
+    const options = {
+        method: isNextPage ? 'POST' : 'GET',
+        credentials: 'include',
+        headers,
+        body
+    };
+
+    const tryTabFallback = async () => {
+        const fallbackResp = await fetchWithTabFallback(url, options);
+        if (fallbackResp && (fallbackResp.ok || fallbackResp.status < 400)) {
+            state.preferTabFallback = true;
+            return fallbackResp;
+        }
+        return null;
+    };
+
+    let response = null;
+    if (state.preferTabFallback) {
+        response = await tryTabFallback();
+        if (!response) {
+            state.preferTabFallback = false;
+        }
+    }
+    if (!response) {
+        // 429/5xx-aware retry: если FunPay всё-таки притормозит — откатываемся и
+        // пробуем снова, но НЕ держим паузу на каждой успешной странице.
+        for (let attempt = 0; attempt < 5; attempt++) {
+            try {
+                response = await fetch(url, options);
+            } catch (netErr) {
+                response = await tryTabFallback();
+                if (!response) throw netErr;
+                break;
+            }
+            if (response && (response.status === 401 || response.status === 403)) {
+                const fallbackResp = await tryTabFallback();
+                if (fallbackResp) {
+                    response = fallbackResp;
+                    break;
+                }
+            }
+            if (response && (response.status === 429 || response.status >= 500)) {
+                await new Promise(r => setTimeout(r, 1500 * (attempt + 1) + Math.random() * 500));
+                continue;
+            }
+            break;
+        }
+    }
+
+    if (!response || !response.ok) {
+        const fallbackResp = await tryTabFallback();
+        if (fallbackResp) {
+            response = fallbackResp;
+        } else {
+            throw new Error(`Ошибка сети: ${response ? response.status : 'нет ответа'}`);
+        }
+    }
+
+    let html = await response.text();
+    // В Firefox background fetch может не прикрепить cookie контейнера/сессии и молча
+    // вернуть страницу логина со статусом 200 — перестраховываемся через открытую вкладку.
+    if (!state.preferTabFallback && html && (html.includes('/account/login') || html.includes('form-login')) && !html.includes('tc-item')) {
+        const fallbackResp = await tryTabFallback();
+        if (fallbackResp) {
+            html = await fallbackResp.text();
+        }
+    }
+    return await parseHtmlViaOffscreen(html, 'parseSalesPage');
+}
+
+function fxnMergeOrderRecord(existing, incoming) {
+    if (!existing) return { changed: true, record: incoming };
+    const merged = { ...existing };
+    let changed = false;
+
+    if (incoming.orderStatus && incoming.orderStatus !== existing.orderStatus) {
+        merged.orderStatus = incoming.orderStatus;
+        changed = true;
+    }
+    if (typeof incoming.price === 'number' && !Number.isNaN(incoming.price) && incoming.price !== existing.price) {
+        merged.price = incoming.price;
+        changed = true;
+    }
+    if (incoming.currency && incoming.currency !== existing.currency) {
+        merged.currency = incoming.currency;
+        changed = true;
+    }
+    if (incoming.orderDate && incoming.orderDate > 0 && incoming.orderDate !== existing.orderDate) {
+        merged.orderDate = incoming.orderDate;
+        changed = true;
+    }
+    if (incoming.orderDateText && incoming.orderDateText !== existing.orderDateText) {
+        merged.orderDateText = incoming.orderDateText;
+        changed = true;
+    }
+    if (incoming.description && incoming.description !== existing.description) {
+        merged.description = incoming.description;
+        changed = true;
+    }
+    if (incoming.subcategoryName && incoming.subcategoryName !== existing.subcategoryName) {
+        merged.subcategoryName = incoming.subcategoryName;
+        changed = true;
+    }
+    if (incoming.buyerUsername && incoming.buyerUsername !== '-' && incoming.buyerUsername !== existing.buyerUsername) {
+        merged.buyerUsername = incoming.buyerUsername;
+        changed = true;
+    }
+    if (incoming.buyerId && incoming.buyerId !== existing.buyerId) {
+        merged.buyerId = incoming.buyerId;
+        changed = true;
+    }
+    return { changed, record: merged };
+}
+
 async function runSalesUpdateCycle() {
     if (_salesCycleRunning) { console.log("Foxen: цикл продаж уже идёт — пропуск повторного запуска."); return; }
     _salesCycleRunning = true;
+    const myGen = ++_salesCycleGen;
+    const isCancelled = () => myGen !== _salesCycleGen;
     console.log("Foxen: Запуск полного цикла сбора статистики продаж...");
     try {
         await (typeof browser !== 'undefined' ? browser : chrome).storage.local.set({ foxenSalesCollecting: true, foxenSalesError: null });
+        if (isCancelled()) return;
         // Однократно переносим старые данные из storage.local в IndexedDB
         // (и освобождаем квоту). Безопасно вызывать каждый раз — отработает один раз.
         await FPTSalesDB.migrateFromLocalStorage();
+        if (isCancelled()) return;
 
         const auth = await getAuthDetailsForBackground();
+        if (isCancelled()) return;
         if (!auth.golden_key) throw new Error("Не удалось получить golden_key для сбора статистики.");
 
         let firstOrderId = await FPTSalesDB.getMeta('firstOrderId');
         let lastOrderId = await FPTSalesDB.getMeta('lastOrderId');
+        if (isCancelled()) return;
 
         const repairedSalesMeta = await FPTSalesDB.getMeta('repairedBuyerNicknames_v402');
         if (!repairedSalesMeta) {
             try {
                 const sample = await FPTSalesDB.getAllAsArray();
+                if (isCancelled()) return;
                 const needsRepair = sample.some(o => !o.buyerUsername || o.buyerUsername === '-');
                 if (needsRepair) {
                     firstOrderId = null;
@@ -405,45 +593,14 @@ async function runSalesUpdateCycle() {
                 await FPTSalesDB.setMeta('repairedBuyerNicknames_v402', true);
             } catch (_) {}
         }
+        if (isCancelled()) return;
 
-        const fetchAndParseSales = async (continueToken = null) => {
-            const url = 'https://funpay.com/orders/trade';
-            const body = continueToken ? new URLSearchParams({ 'continue': continueToken }) : null;
-            const options = {
-                method: 'POST',
-                credentials: 'include',
-                headers: { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8', 'X-Requested-With': 'XMLHttpRequest', 'X-Csrf-Token': auth.csrf_token, 'Cookie': auth.phpsessid ? `golden_key=${auth.golden_key}; PHPSESSID=${auth.phpsessid}` : `golden_key=${auth.golden_key}` },
-                body: body
-            };
-            // 429/5xx-aware retry: если FunPay всё-таки притормозит — откатываемся и
-            // пробуем снова, но НЕ держим паузу на каждой успешной странице.
-            let response;
-            for (let attempt = 0; attempt < 5; attempt++) {
-                try {
-                    response = await fetch(url, options);
-                } catch (netErr) {
-                    response = await fetchWithTabFallback(url, options);
-                    if (!response) throw netErr;
-                }
-                if (response && (response.status === 401 || response.status === 403)) {
-                    const fallbackResp = await fetchWithTabFallback(url, options);
-                    if (fallbackResp && (fallbackResp.ok || fallbackResp.status < 400)) {
-                        response = fallbackResp;
-                        break;
-                    }
-                }
-                if (response && (response.status === 429 || response.status >= 500)) {
-                    await new Promise(r => setTimeout(r, 1500 * (attempt + 1) + Math.random() * 500));
-                    continue;
-                }
-                break;
-            }
-            if (!response.ok) throw new Error(`Ошибка сети: ${response.status}`);
-            const html = await response.text();
-            return await parseHtmlViaOffscreen(html, 'parseSalesPage');
-        };
+        const fetchState = { preferTabFallback: true };
+        const fetchAndParseSales = (continueToken = null) =>
+            fetchAndParseOrdersPage('https://funpay.com/orders/trade', auth, continueToken, fetchState);
 
         const commitMeta = async (firstId, lastId) => {
+            if (isCancelled()) return;
             if (firstId !== undefined) await FPTSalesDB.setMeta('firstOrderId', firstId);
             if (lastId !== undefined) await FPTSalesDB.setMeta('lastOrderId', lastId);
             const now = Date.now();
@@ -452,29 +609,49 @@ async function runSalesUpdateCycle() {
             await (typeof browser !== 'undefined' ? browser : chrome).storage.local.set({ foxenSalesLastUpdate: now });
         };
 
-        // --- Догрузка НОВЫХ заказов сверху (инкрементально) ---
+        // Множество уже известных orderId грузим ОДИН раз в память (а не с диска
+        // на каждой странице) — иначе на 65к заказов проверки тормозили бы.
+        const _knownSalesMap = await FPTSalesDB.getAllAsMap();
+        if (isCancelled()) return;
+
+        // --- Догрузка НОВЫХ заказов сверху и обновление статусов/сумм на свежих страницах ---
         if (firstOrderId) {
             let continueToken = null;
-            let newOrdersFoundInCycle = true;
-            while (newOrdersFoundInCycle) {
+            let newestOrderId = null;
+            while (true) {
+                if (isCancelled()) return;
                 const { nextOrderId, orders } = await fetchAndParseSales(continueToken);
+                if (isCancelled()) return;
                 if (!orders || orders.length === 0) break;
 
+                if (!newestOrderId) newestOrderId = orders[0].orderId;
                 const knownOrderIndex = orders.findIndex(o => o.orderId === firstOrderId);
-                const newOrders = (knownOrderIndex !== -1) ? orders.slice(0, knownOrderIndex) : orders;
 
-                if (newOrders.length > 0) {
-                    await FPTSalesDB.putOrders(newOrders);
-                    firstOrderId = newOrders[0].orderId;
-                    await commitMeta(firstOrderId, undefined);
-                    console.log(`Foxen: Добавлено ${newOrders.length} новых заказов сверху.`);
-                } else {
-                    newOrdersFoundInCycle = false;
+                const toPut = [];
+                let newCount = 0;
+                for (const order of orders) {
+                    const existing = _knownSalesMap[order.orderId];
+                    const { changed, record } = fxnMergeOrderRecord(existing, order);
+                    if (changed) {
+                        toPut.push(record);
+                        _knownSalesMap[order.orderId] = record;
+                        if (!existing) newCount++;
+                    }
+                }
+
+                if (toPut.length > 0) {
+                    await FPTSalesDB.putOrders(toPut);
+                    if (isCancelled()) return;
+                    await commitMeta(newestOrderId, undefined);
+                    console.log(`Foxen: Синхронизация сверху — новых: ${newCount}, обновлено: ${toPut.length - newCount}.`);
+                } else if (newestOrderId && newestOrderId !== firstOrderId) {
+                    await commitMeta(newestOrderId, undefined);
                 }
 
                 if (knownOrderIndex !== -1 || !nextOrderId) break;
                 continueToken = nextOrderId;
             }
+            if (newestOrderId) firstOrderId = newestOrderId;
         }
 
         // --- Догрузка СТАРЫХ заказов вниз / первичная инициализация ---
@@ -486,8 +663,11 @@ async function runSalesUpdateCycle() {
 
         if (!firstOrderId) {
             const { nextOrderId, orders } = await fetchAndParseSales(null);
+            if (isCancelled()) return;
             if (orders && orders.length > 0) {
                 await FPTSalesDB.putOrders(orders);
+                if (isCancelled()) return;
+                for (const o of orders) _knownSalesMap[o.orderId] = o;
                 firstOrderId = orders[0].orderId;
                 lastOrderId = orders[orders.length - 1].orderId;
                 await commitMeta(firstOrderId, lastOrderId);
@@ -498,48 +678,41 @@ async function runSalesUpdateCycle() {
             }
         }
 
-        // Множество уже известных orderId грузим ОДИН раз в память (а не с диска
-        // на каждой странице) — иначе на 65к заказов проверки тормозили бы.
-        const _knownSalesMap = await FPTSalesDB.getAllAsMap();
-        const _knownIds = new Set(Object.keys(_knownSalesMap));
-
         while (continueToken) {
+            if (isCancelled()) return;
             const { nextOrderId, orders } = await fetchAndParseSales(continueToken);
+            if (isCancelled()) return;
             if (!orders || orders.length === 0) {
                 console.log("Foxen: Достигнут конец истории заказов.");
                 break;
             }
 
-            // Какие из заказов на странице — новые для базы или требуют обновления никнейма
+            // Какие из заказов на странице — новые для базы или требуют обновления данных
             let newOrdersOnPageCount = 0;
             const toPut = [];
             for (const order of orders) {
                 const existing = _knownSalesMap[order.orderId];
-                if (!existing) {
-                    toPut.push(order);
-                    _knownSalesMap[order.orderId] = order;
-                    _knownIds.add(order.orderId);
-                    newOrdersOnPageCount++;
-                } else if ((!existing.buyerUsername || existing.buyerUsername === '-') && order.buyerUsername && order.buyerUsername !== '-') {
-                    existing.buyerUsername = order.buyerUsername;
-                    if (!existing.buyerId && order.buyerId) existing.buyerId = order.buyerId;
-                    toPut.push(existing);
-                    newOrdersOnPageCount++;
+                const { changed, record } = fxnMergeOrderRecord(existing, order);
+                if (changed) {
+                    toPut.push(record);
+                    _knownSalesMap[order.orderId] = record;
+                    if (!existing) newOrdersOnPageCount++;
                 }
             }
 
-            if (newOrdersOnPageCount > 0) {
+            if (toPut.length > 0) {
                 await FPTSalesDB.putOrders(toPut);
+                if (isCancelled()) return;
                 lastOrderId = orders[orders.length - 1].orderId;
                 await commitMeta(undefined, lastOrderId);
                 const total = await FPTSalesDB.count();
-                console.log(`Foxen: Добавлено ${newOrdersOnPageCount} старых заказов. Всего: ${total}.`);
+                console.log(`Foxen: Добавлено ${newOrdersOnPageCount} (обновлено ${toPut.length - newOrdersOnPageCount}) старых заказов. Всего: ${total}.`);
                 _emptyPages = 0;
             } else {
                 _emptyPages++;
                 lastOrderId = orders[orders.length - 1].orderId;
                 await commitMeta(undefined, lastOrderId);
-                console.log(`Foxen: Страница без новых заказов (${_emptyPages}/${MAX_EMPTY_PAGES}).`);
+                console.log(`Foxen: Страница без новых/изменённых заказов (${_emptyPages}/${MAX_EMPTY_PAGES}).`);
                 if (_emptyPages >= MAX_EMPTY_PAGES) {
                     console.log("Foxen: Несколько страниц подряд без новых заказов - остановка.");
                     break;
@@ -557,15 +730,19 @@ async function runSalesUpdateCycle() {
         }
 
     } catch (e) {
-        console.error(`Foxen: Ошибка в цикле сбора статистики: ${e.message}`);
-        await (typeof browser !== 'undefined' ? browser : chrome).storage.local.set({ foxenSalesError: e.message });
+        if (!isCancelled()) {
+            console.error(`Foxen: Ошибка в цикле сбора статистики: ${e.message}`);
+            await (typeof browser !== 'undefined' ? browser : chrome).storage.local.set({ foxenSalesError: e.message });
+        }
     } finally {
-        _salesCycleRunning = false;
-        console.log("Foxen: Сбор статистики продаж завершен.");
-        await (typeof browser !== 'undefined' ? browser : chrome).storage.local.set({
-            foxenSalesLastUpdate: Date.now(),
-            foxenSalesCollecting: false
-        });
+        if (!isCancelled()) {
+            _salesCycleRunning = false;
+            console.log("Foxen: Сбор статистики продаж завершен.");
+            await (typeof browser !== 'undefined' ? browser : chrome).storage.local.set({
+                foxenSalesLastUpdate: Date.now(),
+                foxenSalesCollecting: false
+            });
+        }
     }
 }
 
@@ -718,23 +895,30 @@ async function runFinanceUpdateCycle() {
 async function runPurchasesUpdateCycle() {
     if (_purchasesCycleRunning) { console.log("Foxen: цикл покупок уже идёт — пропуск."); return; }
     _purchasesCycleRunning = true;
+    const myGen = ++_purchasesCycleGen;
+    const isCancelled = () => myGen !== _purchasesCycleGen;
     console.log("Foxen: Запуск полного цикла сбора статистики покупок...");
     try {
         await (typeof browser !== 'undefined' ? browser : chrome).storage.local.set({ foxenPurchasesCollecting: true, foxenPurchasesError: null });
+        if (isCancelled()) return;
         // Однократно переносим старые данные из storage.local в IndexedDB
         // (и освобождаем квоту). Безопасно вызывать каждый раз — отработает один раз.
         await FPTPurchasesDB.migrateFromLocalStorage();
+        if (isCancelled()) return;
 
         const auth = await getAuthDetailsForBackground();
+        if (isCancelled()) return;
         if (!auth.golden_key) throw new Error("Не удалось получить golden_key для сбора статистики.");
 
         let firstOrderId = await FPTPurchasesDB.getMeta('firstOrderId');
         let lastOrderId = await FPTPurchasesDB.getMeta('lastOrderId');
+        if (isCancelled()) return;
 
         const repairedPurchasesMeta = await FPTPurchasesDB.getMeta('repairedBuyerNicknames_v402');
         if (!repairedPurchasesMeta) {
             try {
                 const sample = await FPTPurchasesDB.getAllAsArray();
+                if (isCancelled()) return;
                 const needsRepair = sample.some(o => !o.buyerUsername || o.buyerUsername === '-');
                 if (needsRepair) {
                     firstOrderId = null;
@@ -746,45 +930,14 @@ async function runPurchasesUpdateCycle() {
                 await FPTPurchasesDB.setMeta('repairedBuyerNicknames_v402', true);
             } catch (_) {}
         }
+        if (isCancelled()) return;
 
-        const fetchAndParseSales = async (continueToken = null) => {
-            const url = 'https://funpay.com/orders/';
-            const body = continueToken ? new URLSearchParams({ 'continue': continueToken }) : null;
-            const options = {
-                method: 'POST',
-                credentials: 'include',
-                headers: { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8', 'X-Requested-With': 'XMLHttpRequest', 'X-Csrf-Token': auth.csrf_token, 'Cookie': auth.phpsessid ? `golden_key=${auth.golden_key}; PHPSESSID=${auth.phpsessid}` : `golden_key=${auth.golden_key}` },
-                body: body
-            };
-            // 429/5xx-aware retry: если FunPay всё-таки притормозит — откатываемся и
-            // пробуем снова, но НЕ держим паузу на каждой успешной странице.
-            let response;
-            for (let attempt = 0; attempt < 5; attempt++) {
-                try {
-                    response = await fetch(url, options);
-                } catch (netErr) {
-                    response = await fetchWithTabFallback(url, options);
-                    if (!response) throw netErr;
-                }
-                if (response && (response.status === 401 || response.status === 403)) {
-                    const fallbackResp = await fetchWithTabFallback(url, options);
-                    if (fallbackResp && (fallbackResp.ok || fallbackResp.status < 400)) {
-                        response = fallbackResp;
-                        break;
-                    }
-                }
-                if (response && (response.status === 429 || response.status >= 500)) {
-                    await new Promise(r => setTimeout(r, 1500 * (attempt + 1) + Math.random() * 500));
-                    continue;
-                }
-                break;
-            }
-            if (!response.ok) throw new Error(`Ошибка сети: ${response.status}`);
-            const html = await response.text();
-            return await parseHtmlViaOffscreen(html, 'parseSalesPage');
-        };
+        const fetchState = { preferTabFallback: true };
+        const fetchAndParseSales = (continueToken = null) =>
+            fetchAndParseOrdersPage('https://funpay.com/orders/', auth, continueToken, fetchState);
 
         const commitMeta = async (firstId, lastId) => {
+            if (isCancelled()) return;
             if (firstId !== undefined) await FPTPurchasesDB.setMeta('firstOrderId', firstId);
             if (lastId !== undefined) await FPTPurchasesDB.setMeta('lastOrderId', lastId);
             const now = Date.now();
@@ -793,29 +946,49 @@ async function runPurchasesUpdateCycle() {
             await (typeof browser !== 'undefined' ? browser : chrome).storage.local.set({ foxenPurchasesLastUpdate: now });
         };
 
-        // --- Догрузка НОВЫХ покупок сверху (инкрементально) ---
+        // Множество уже известных orderId грузим ОДИН раз в память (а не с диска
+        // на каждой странице) — иначе на 65к заказов проверки тормозили бы.
+        const _knownPurchasesMap = await FPTPurchasesDB.getAllAsMap();
+        if (isCancelled()) return;
+
+        // --- Догрузка НОВЫХ покупок сверху и обновление статусов/сумм на свежих страницах ---
         if (firstOrderId) {
             let continueToken = null;
-            let newOrdersFoundInCycle = true;
-            while (newOrdersFoundInCycle) {
+            let newestOrderId = null;
+            while (true) {
+                if (isCancelled()) return;
                 const { nextOrderId, orders } = await fetchAndParseSales(continueToken);
+                if (isCancelled()) return;
                 if (!orders || orders.length === 0) break;
 
+                if (!newestOrderId) newestOrderId = orders[0].orderId;
                 const knownOrderIndex = orders.findIndex(o => o.orderId === firstOrderId);
-                const newOrders = (knownOrderIndex !== -1) ? orders.slice(0, knownOrderIndex) : orders;
 
-                if (newOrders.length > 0) {
-                    await FPTPurchasesDB.putOrders(newOrders);
-                    firstOrderId = newOrders[0].orderId;
-                    await commitMeta(firstOrderId, undefined);
-                    console.log(`Foxen: Добавлено ${newOrders.length} новых покупок сверху.`);
-                } else {
-                    newOrdersFoundInCycle = false;
+                const toPut = [];
+                let newCount = 0;
+                for (const order of orders) {
+                    const existing = _knownPurchasesMap[order.orderId];
+                    const { changed, record } = fxnMergeOrderRecord(existing, order);
+                    if (changed) {
+                        toPut.push(record);
+                        _knownPurchasesMap[order.orderId] = record;
+                        if (!existing) newCount++;
+                    }
+                }
+
+                if (toPut.length > 0) {
+                    await FPTPurchasesDB.putOrders(toPut);
+                    if (isCancelled()) return;
+                    await commitMeta(newestOrderId, undefined);
+                    console.log(`Foxen: Синхронизация покупок сверху — новых: ${newCount}, обновлено: ${toPut.length - newCount}.`);
+                } else if (newestOrderId && newestOrderId !== firstOrderId) {
+                    await commitMeta(newestOrderId, undefined);
                 }
 
                 if (knownOrderIndex !== -1 || !nextOrderId) break;
                 continueToken = nextOrderId;
             }
+            if (newestOrderId) firstOrderId = newestOrderId;
         }
 
         // --- Догрузка СТАРЫХ заказов вниз / первичная инициализация ---
@@ -827,60 +1000,56 @@ async function runPurchasesUpdateCycle() {
 
         if (!firstOrderId) {
             const { nextOrderId, orders } = await fetchAndParseSales(null);
+            if (isCancelled()) return;
             if (orders && orders.length > 0) {
                 await FPTPurchasesDB.putOrders(orders);
+                if (isCancelled()) return;
+                for (const o of orders) _knownPurchasesMap[o.orderId] = o;
                 firstOrderId = orders[0].orderId;
                 lastOrderId = orders[orders.length - 1].orderId;
                 await commitMeta(firstOrderId, lastOrderId);
                 console.log(`Foxen: Инициализация статистики с ${orders.length} заказами.`);
-                continueToken = nextOrderId;
+                continueToken = nextOrderId || (orders.length >= 10 ? lastOrderId : null);
             } else {
                 continueToken = null;
             }
         }
 
-        // Множество уже известных orderId грузим ОДИН раз в память (а не с диска
-        // на каждой странице) — иначе на 65к заказов проверки тормозили бы.
-        const _knownPurchasesMap = await FPTPurchasesDB.getAllAsMap();
-        const _knownIds = new Set(Object.keys(_knownPurchasesMap));
-
         while (continueToken) {
+            if (isCancelled()) return;
             const { nextOrderId, orders } = await fetchAndParseSales(continueToken);
+            if (isCancelled()) return;
             if (!orders || orders.length === 0) {
                 console.log("Foxen: Достигнут конец истории заказов.");
                 break;
             }
 
-            // Какие из заказов на странице — новые для базы или требуют обновления никнейма
+            // Какие из заказов на странице — новые для базы или требуют обновления данных
             let newOrdersOnPageCount = 0;
             const toPut = [];
             for (const order of orders) {
                 const existing = _knownPurchasesMap[order.orderId];
-                if (!existing) {
-                    toPut.push(order);
-                    _knownPurchasesMap[order.orderId] = order;
-                    _knownIds.add(order.orderId);
-                    newOrdersOnPageCount++;
-                } else if ((!existing.buyerUsername || existing.buyerUsername === '-') && order.buyerUsername && order.buyerUsername !== '-') {
-                    existing.buyerUsername = order.buyerUsername;
-                    if (!existing.buyerId && order.buyerId) existing.buyerId = order.buyerId;
-                    toPut.push(existing);
-                    newOrdersOnPageCount++;
+                const { changed, record } = fxnMergeOrderRecord(existing, order);
+                if (changed) {
+                    toPut.push(record);
+                    _knownPurchasesMap[order.orderId] = record;
+                    if (!existing) newOrdersOnPageCount++;
                 }
             }
 
-            if (newOrdersOnPageCount > 0) {
+            if (toPut.length > 0) {
                 await FPTPurchasesDB.putOrders(toPut);
+                if (isCancelled()) return;
                 lastOrderId = orders[orders.length - 1].orderId;
                 await commitMeta(undefined, lastOrderId);
                 const total = await FPTPurchasesDB.count();
-                console.log(`Foxen: Добавлено ${newOrdersOnPageCount} старых покупок. Всего: ${total}.`);
+                console.log(`Foxen: Добавлено ${newOrdersOnPageCount} (обновлено ${toPut.length - newOrdersOnPageCount}) старых покупок. Всего: ${total}.`);
                 _emptyPages = 0;
             } else {
                 _emptyPages++;
                 lastOrderId = orders[orders.length - 1].orderId;
                 await commitMeta(undefined, lastOrderId);
-                console.log(`Foxen: Страница без новых покупок (${_emptyPages}/${MAX_EMPTY_PAGES}).`);
+                console.log(`Foxen: Страница без новых/изменённых покупок (${_emptyPages}/${MAX_EMPTY_PAGES}).`);
                 if (_emptyPages >= MAX_EMPTY_PAGES) {
                     console.log("Foxen: Несколько страниц подряд без новых покупок - остановка.");
                     break;
@@ -898,15 +1067,19 @@ async function runPurchasesUpdateCycle() {
         }
 
     } catch (e) {
-        console.error(`Foxen: Ошибка в цикле сбора статистики: ${e.message}`);
-        await (typeof browser !== 'undefined' ? browser : chrome).storage.local.set({ foxenPurchasesError: e.message });
+        if (!isCancelled()) {
+            console.error(`Foxen: Ошибка в цикле сбора статистики: ${e.message}`);
+            await (typeof browser !== 'undefined' ? browser : chrome).storage.local.set({ foxenPurchasesError: e.message });
+        }
     } finally {
-        _purchasesCycleRunning = false;
-        console.log("Foxen: Сбор статистики покупок завершен.");
-        await (typeof browser !== 'undefined' ? browser : chrome).storage.local.set({
-            foxenPurchasesLastUpdate: Date.now(),
-            foxenPurchasesCollecting: false
-        });
+        if (!isCancelled()) {
+            _purchasesCycleRunning = false;
+            console.log("Foxen: Сбор статистики покупок завершен.");
+            await (typeof browser !== 'undefined' ? browser : chrome).storage.local.set({
+                foxenPurchasesLastUpdate: Date.now(),
+                foxenPurchasesCollecting: false
+            });
+        }
     }
 }
 
@@ -1013,11 +1186,13 @@ async function getAuthDetailsForBackground(forceRefresh = false) {
         return _authCache;
     }
 
-    // 1) Ищем golden_key и PHPSESSID в cookies браузера
+    // 1) Ищем golden_key, PHPSESSID и cy в cookies браузера
     const goldenKeyCookie = await fxnFindGoldenKey();
     const phpSessIdCookie = await fxnFindPhpSessId();
+    const cyCookie = await fxnFindCookieValue('cy');
     let golden_key = goldenKeyCookie?.value || '';
     let phpsessid = phpSessIdCookie?.value || '';
+    let cy = cyCookie?.value || '';
 
     // 2) Если не запрошено принудительное обновление, пробуем получить из открытой вкладки FunPay
     if (!forceRefresh) {
@@ -1040,11 +1215,18 @@ async function getAuthDetailsForBackground(forceRefresh = false) {
                 if (tab.discarded) continue;
                 let tabGoldenKey = golden_key;
                 let tabPhpSessId = phpsessid;
-                if (!tabGoldenKey && tab.cookieStoreId) {
-                    const c = await fxnFindGoldenKey(tab.cookieStoreId);
-                    if (c?.value) tabGoldenKey = c.value;
-                    const p = await fxnFindPhpSessId(tab.cookieStoreId);
-                    if (p?.value) tabPhpSessId = p.value;
+                let tabCy = cy;
+                if (tab.cookieStoreId) {
+                    if (!tabGoldenKey) {
+                        const c = await fxnFindGoldenKey(tab.cookieStoreId);
+                        if (c?.value) tabGoldenKey = c.value;
+                    }
+                    if (!tabPhpSessId) {
+                        const p = await fxnFindPhpSessId(tab.cookieStoreId);
+                        if (p?.value) tabPhpSessId = p.value;
+                    }
+                    const cyTab = await fxnFindCookieValue('cy', tab.cookieStoreId);
+                    if (cyTab?.value) tabCy = cyTab.value;
                 }
 
                 const response = await new Promise(res => {
@@ -1065,6 +1247,7 @@ async function getAuthDetailsForBackground(forceRefresh = false) {
                         const authRes = {
                             golden_key: tabGoldenKey || golden_key || 'active_session',
                             phpsessid: tabPhpSessId || phpsessid,
+                            cy: tabCy || cy || '',
                             csrf_token: appData['csrf-token'],
                             userId: appData.userId,
                             username: appData.userName || '',
@@ -1088,7 +1271,10 @@ async function getAuthDetailsForBackground(forceRefresh = false) {
             "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
         };
         if (golden_key) {
-            headers["Cookie"] = phpsessid ? `golden_key=${golden_key}; PHPSESSID=${phpsessid}` : `golden_key=${golden_key}`;
+            const cookieParts = [`golden_key=${golden_key}`];
+            if (phpsessid) cookieParts.push(`PHPSESSID=${phpsessid}`);
+            if (cy) cookieParts.push(`cy=${cy}`);
+            headers["Cookie"] = cookieParts.join('; ');
         }
         const response = await fetch("https://funpay.com/", {
             credentials: 'include',
@@ -1105,9 +1291,11 @@ async function getAuthDetailsForBackground(forceRefresh = false) {
             const userData = Array.isArray(appData) ? appData[0] : appData;
             if (userData && userData['csrf-token'] && userData.userId) {
                 const updatedPhpSess = await fxnFindPhpSessId();
+                const updatedCy = await fxnFindCookieValue('cy');
                 const authRes = {
                     golden_key: golden_key || 'active_session',
                     phpsessid: updatedPhpSess?.value || phpsessid,
+                    cy: updatedCy?.value || cy || '',
                     csrf_token: userData['csrf-token'],
                     userId: userData.userId,
                     username: userData.userName || '',
@@ -2023,10 +2211,7 @@ function fxnSnapshotForKey(key) {
     const run = async () => {
         // 1) Если прямо сейчас идёт процесс импорта лотов, НИ В КОЕМ СЛУЧАЕ не трогаем куки!
         try {
-            const { [IMPORT_PROCESS_KEY]: importProc } = await new Promise(r => {
-                const api = (typeof browser !== 'undefined' && browser.storage) ? browser : chrome;
-                api.storage.local.get(IMPORT_PROCESS_KEY, r);
-            });
+            const { [IMPORT_PROCESS_KEY]: importProc } = await fxnStorageGet(IMPORT_PROCESS_KEY);
             if (importProc && importProc.state === 'running') {
                 return null;
             }
@@ -2087,8 +2272,8 @@ async function fxnBackgroundTranslate(text, targetLang = 'en', sourceLang = 'aut
         if (res.ok) {
             const data = await res.json();
             if (Array.isArray(data)) {
-                const tr = Array.isArray(data[0]) ? data[0][0] : data[0];
-                if (typeof tr === 'string' && tr.trim()) {
+                const tr = data.map(item => Array.isArray(item) ? (item[0] || '') : (typeof item === 'string' ? item : '')).join('');
+                if (tr.trim()) {
                     return { success: true, text: tr.trim(), provider: 'google_clients5', isAi: false };
                 }
             }
@@ -2470,7 +2655,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
         (async () => {
             try {
                 const payload = request.payload || {};
-                const res = await fetch('https://api.foxen.site/api/link/confirm', {
+                const res = await fetch('https://api.foxen.cc/api/link/confirm', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({
@@ -2501,8 +2686,8 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
 
                     sendResponse({ ok: true, profile: profileData });
                 } else {
-                    const errText = await rpcRes.text();
-                    console.warn('[Foxen BG] RPC link_funpay_account returned error:', rpcRes.status, errText);
+                    const errText = await res.text();
+                    console.warn('[Foxen BG] API /api/link/confirm returned error:', res.status, errText);
                     sendResponse({ ok: false, error: errText });
                 }
             } catch (err) {
@@ -2751,11 +2936,11 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
                             if (bannerId.startsWith('http://') || bannerId.startsWith('https://')) {
                                 extensionBannerUrl = bannerId;
                             } else if (/\.(gif|png|jpg|jpeg|webp)$/i.test(bannerId)) {
-                                extensionBannerUrl = `https://cdn.foxen.site/download/Catalog/Banners/${bannerId}`;
+                                extensionBannerUrl = `https://cdn.foxen.cc/download/Catalog/Banners/${bannerId}`;
                             } else if (['banner1', 'banner2', 'banner3', 'foxen_blackhole', 'foxen_blackhole2'].includes(bannerId) || bannerId.includes('anim') || bannerId.includes('gif')) {
-                                extensionBannerUrl = `https://cdn.foxen.site/download/Catalog/Banners/${bannerId}.gif`;
+                                extensionBannerUrl = `https://cdn.foxen.cc/download/Catalog/Banners/${bannerId}.gif`;
                             } else {
-                                extensionBannerUrl = `https://cdn.foxen.site/download/Catalog/Banners/${bannerId}.jpg`;
+                                extensionBannerUrl = `https://cdn.foxen.cc/download/Catalog/Banners/${bannerId}.jpg`;
                             }
                         }
 
@@ -2785,23 +2970,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
                     fpCurrentUserInfo: { userId: profileData.userId, username: profileData.username }
                 });
 
-                // Синхронизируем avatar_url в profiles для сайта
-                if (avatarUrl && avatarUrl.startsWith('http') && !avatarUrl.includes('layout/avatar.png')) {
-                    (async () => {
-                        try {
-                            await fetch('https://api.foxen.site/api/link/confirm', {
-                                method: 'POST',
-                                headers: { 'Content-Type': 'application/json' },
-                                body: JSON.stringify({
-                                    fp_user_id: userId,
-                                    fp_user: username,
-                                    avatar_url: avatarUrl
-                                })
-                            });
-                            console.log('[Foxen BG] avatar_url synced to profiles:', avatarUrl);
-                        } catch(e) {}
-                    })();
-                }
+                // Синхронизация avatar_url выполняется через локальное хранилище (устаревший /api/link/confirm удалён)
 
                 sendResponse({ ok: true, profile: profileData });
             } catch (e) {
@@ -2816,33 +2985,30 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     
     // Safe rate-limited GitHub sync trigger (25 min cooldown)
     if (request.action === 'fxnTriggerGithubSync') {
-        (async () => {
-            try {
-                const now = Date.now();
-                const storage = (typeof browser !== 'undefined' ? browser : chrome).storage.local;
-                const { fxn_bg_last_gh_dispatch = 0 } = await storage.get('fxn_bg_last_gh_dispatch');
-                if (now - fxn_bg_last_gh_dispatch < 25 * 60 * 1000) {
-                    sendResponse({ ok: false, error: 'Cooldown active' });
-                    return;
-                }
-                await storage.set({ fxn_bg_last_gh_dispatch: now });
-                fetch('https://api.foxen.site/api/sync/trigger', { method: 'POST', credentials: 'omit' }).catch(() => {});
-                sendResponse({ ok: true });
-            } catch (err) {
-                sendResponse({ ok: false, error: err.message });
-            }
-        })();
-        return true;
+        sendResponse({ ok: false, error: 'Deprecated endpoint' });
+        return false;
     }
 
     if (request.action === 'fxnFetchProxy') {
         (async () => {
             try {
+                let parsedUrl;
+                try {
+                    parsedUrl = new URL(request.url);
+                } catch (_) {
+                    sendResponse({ ok: false, error: 'Invalid proxy URL' });
+                    return;
+                }
+                const allowedHostRe = /(^|\.)foxen\.(cc|site)$|^(raw\.githubusercontent\.com|cdn\.jsdelivr\.net|latest\.currency-api\.pages\.dev|t\.me)$|(^|\.)funpay\.com$/i;
+                if (parsedUrl.protocol !== 'https:' || !allowedHostRe.test(parsedUrl.hostname)) {
+                    sendResponse({ ok: false, error: 'Blocked proxy domain' });
+                    return;
+                }
                 const fetchOptions = {
-                    credentials: 'omit',
-                    ...(request.options || {})
+                    ...(request.options || {}),
+                    credentials: 'omit'
                 };
-                const res = await fetch(request.url, fetchOptions);
+                const res = await fetch(parsedUrl.toString(), fetchOptions);
                 const text = await res.text();
                 const headers = {};
                 res.headers.forEach((val, key) => { headers[key] = val; });
@@ -2858,6 +3024,10 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     if (request.action === 'fxnFetchImageDataUrl') {
         (async () => {
             try {
+                if (!request.url || typeof request.url !== 'string' || !request.url.startsWith('https://')) {
+                    sendResponse({ ok: false, error: 'Only https:// URLs are allowed' });
+                    return;
+                }
                 const res = await fetch(request.url, { credentials: 'omit' });
                 if (!res.ok) throw new Error('HTTP ' + res.status);
                 const arrayBuffer = await res.arrayBuffer();
@@ -2884,7 +3054,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     // RMTHUB PROXY (bypasses CORS - content scripts can't fetch cross-origin)
     if (request.action === 'rmthubFetch') {
         (async () => {
-            const API = 'https://api.foxen.site/api';
+            const API = 'https://api.foxen.cc/api';
             try {
                 const res = await fetch(`${API}/rmthub?username=${encodeURIComponent(request.username)}`);
                 if (res.status === 404) { sendResponse({ ok: false, notFound: true }); return; }
@@ -2916,7 +3086,47 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
         return true;
     }
     if (request.action === "translateLotText") {
-        fetchAITranslation(request.data).then(sendResponse);
+        (async () => {
+            const translateMultiline = async (text) => {
+                if (!text || !String(text).trim()) return { success: true, text: '' };
+                const lines = String(text).split('\n');
+                const out = [];
+                for (const line of lines) {
+                    if (!line.trim() || !/[а-яё]/i.test(line)) {
+                        out.push(line);
+                        continue;
+                    }
+                    const r = await fxnBackgroundTranslate(line, 'en', 'ru', false);
+                    out.push(r && r.success ? r.text : line);
+                }
+                return { success: true, text: out.join('\n') };
+            };
+            try {
+                const res = await fetchAITranslation(request.data, translateMultiline);
+                if (res && res.success) {
+                    sendResponse(res);
+                    return;
+                }
+                // Если ИИ недоступен — мягкий откат на построчный переводчик (сохраняет английские слова)
+                const src = request.data || {};
+                const [t, d, b] = await Promise.all([
+                    translateMultiline(src.title || ''),
+                    translateMultiline(src.description || ''),
+                    translateMultiline(src.buyerMessage || '')
+                ]);
+                sendResponse({
+                    success: true,
+                    data: {
+                        title: t.text || '',
+                        description: d.text || '',
+                        buyerMessage: b.text || ''
+                    },
+                    source: 'fallback_translate'
+                });
+            } catch (e) {
+                sendResponse({ success: false, error: e?.message || String(e) });
+            }
+        })();
         return true;
     }
     if (request.action === "fxnTranslateText") {
@@ -2954,7 +3164,10 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
                 const auth = await getAuthDetailsForBackground();
                 if (!auth.userId) throw new Error("Не удалось получить ID пользователя.");
                 const userUrl = `https://funpay.com/users/${auth.userId}/`;
-                const userPageResponse = await fetch(userUrl, { headers: { 'Cookie': auth.phpsessid ? `golden_key=${auth.golden_key}; PHPSESSID=${auth.phpsessid}` : `golden_key=${auth.golden_key}` } });
+                const headers = auth.golden_key && auth.golden_key !== 'active_session'
+                    ? { 'Cookie': auth.phpsessid ? `golden_key=${auth.golden_key}; PHPSESSID=${auth.phpsessid}` : `golden_key=${auth.golden_key}` }
+                    : {};
+                const userPageResponse = await fetchWithTabFallback(userUrl, { credentials: 'include', cache: 'no-store', headers });
                 if (!userPageResponse.ok) throw new Error(`Ошибка сети: ${userPageResponse.status}`);
                 const userPageHtml = await userPageResponse.text();
                 const categories = await parseHtmlViaOffscreen(userPageHtml, 'parseUserCategories');
@@ -2962,6 +3175,270 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
             } catch (e) {
                 console.error("Error in getUserCategories:", e);
                 sendResponse({success: false, error: e.message}); 
+            }
+        })();
+        return true;
+    }
+
+    if (request.action === 'getAllInactiveLots' || request.action === 'activateAllInactiveLots') {
+        (async () => {
+            const discoverAllInactive = async (auth) => {
+                const headers = auth.golden_key && auth.golden_key !== 'active_session'
+                    ? { 'Cookie': auth.phpsessid ? `golden_key=${auth.golden_key}; PHPSESSID=${auth.phpsessid}` : `golden_key=${auth.golden_key}` }
+                    : {};
+                const merged = new Map(); // offerId -> { offerId, nodeId, title, categoryName, priceText }
+                const tradeNodeIds = new Set();
+                const scannedNodes = new Set();
+
+                // 1) Читаем категории с профиля
+                const userUrl = `https://funpay.com/users/${auth.userId}/`;
+                const userPageRes = await fetchWithTabFallback(userUrl, { credentials: 'include', cache: 'no-store', headers });
+                if (userPageRes.ok) {
+                    const userHtml = await userPageRes.text();
+                    const categories = await parseHtmlViaOffscreen(userHtml, 'parseUserCategories');
+                    if (Array.isArray(categories)) {
+                        for (const cat of categories) {
+                            const m = String(cat.id || '').match(/\/(?:lots|chips)\/(\d+)/);
+                            if (m && !String(cat.id).includes('/chips/')) {
+                                tradeNodeIds.add(m[1]);
+                            }
+                        }
+                    }
+                }
+
+                // 2) Добавляем nodeId из сохранённых отключённых лотов (покрывает разделы, где выключены ВСЕ лоты)
+                const stored = await fxnStorageGet(['foxenDeactivatedLots']);
+                const deactivated = Array.isArray(stored?.foxenDeactivatedLots) ? stored.foxenDeactivatedLots : [];
+                for (const lot of deactivated) {
+                    if (!lot || !lot.offerId || !lot.nodeId) continue;
+                    tradeNodeIds.add(String(lot.nodeId));
+                }
+
+                // 3) Сканируем каждую страницу /lots/{node}/trade на наличие РЕАЛЬНЫХ .tc-item.warning
+                for (const nodeId of tradeNodeIds) {
+                    try {
+                        const tradeUrl = `https://funpay.com/lots/${nodeId}/trade`;
+                        const res = await fetchWithTabFallback(tradeUrl, { credentials: 'include', cache: 'no-store', headers });
+                        if (res.ok) {
+                            scannedNodes.add(String(nodeId));
+                            const html = await res.text();
+                            const found = await parseHtmlViaOffscreen(html, 'parseInactiveLotsFromTradePage', { fallbackNodeId: nodeId });
+                            if (Array.isArray(found)) {
+                                for (const item of found) {
+                                    if (!item || !item.offerId) continue;
+                                    const oid = String(item.offerId);
+                                    merged.set(oid, {
+                                        offerId: oid,
+                                        nodeId: String(item.nodeId || nodeId),
+                                        title: item.title || `Лот #${oid}`,
+                                        categoryName: item.categoryName || '',
+                                        priceText: item.priceText || ''
+                                    });
+                                }
+                            }
+                        }
+                    } catch (_) {}
+                    await new Promise(r => setTimeout(r, 180));
+                }
+
+                // 4) Записи из foxenDeactivatedLots оставляем ТОЛЬКО если их nodeId НЕ удалось просканировать.
+                //    Если раздел успешно просканирован, а лота там нет — он уже включён или удалён, чистим кэш.
+                const cleanedDeactivated = [];
+                for (const lot of deactivated) {
+                    if (!lot || !lot.offerId) continue;
+                    const oid = String(lot.offerId);
+                    const nid = lot.nodeId ? String(lot.nodeId) : '';
+                    if (merged.has(oid)) {
+                        cleanedDeactivated.push(lot);
+                        continue;
+                    }
+                    if (nid && !scannedNodes.has(nid)) {
+                        cleanedDeactivated.push(lot);
+                        merged.set(oid, {
+                            offerId: oid,
+                            nodeId: nid,
+                            title: lot.name || lot.title || `Лот #${oid}`,
+                            categoryName: '',
+                            priceText: ''
+                        });
+                    }
+                }
+                if (cleanedDeactivated.length !== deactivated.length) {
+                    try {
+                        await (typeof browser !== 'undefined' ? browser : chrome).storage.local.set({ foxenDeactivatedLots: cleanedDeactivated });
+                    } catch (_) {}
+                }
+
+                return Array.from(merged.values()).sort((a, b) => {
+                    const c = (a.categoryName || '').localeCompare(b.categoryName || '', 'ru');
+                    if (c !== 0) return c;
+                    return (a.title || '').localeCompare(b.title || '', 'ru');
+                });
+            };
+
+            try {
+                let auth = await getAuthDetailsForBackground();
+                if (!auth?.userId || !auth?.csrf_token) {
+                    auth = await getAuthDetailsForBackground(true);
+                }
+                if (!auth?.userId) throw new Error('Не удалось получить ID пользователя FunPay.');
+
+                if (request.action === 'getAllInactiveLots') {
+                    const lots = await discoverAllInactive(auth);
+                    sendResponse({ success: true, lots });
+                    return;
+                }
+
+                // activateAllInactiveLots
+                if (!auth?.csrf_token) throw new Error('Не удалось получить CSRF-токен FunPay.');
+                const lots = (Array.isArray(request.lots) && request.lots.length > 0)
+                    ? request.lots
+                    : await discoverAllInactive(auth);
+
+                if (lots.length === 0) {
+                    sendResponse({ success: true, total: 0, ok: 0, fail: 0, activatedIds: [], errors: [] });
+                    return;
+                }
+
+                const senderTabId = sender?.tab?.id;
+                const emitProgress = (payload) => {
+                    if (!senderTabId) return;
+                    try {
+                        chrome.tabs.sendMessage(senderTabId, { action: 'fxnActivateInactiveProgress', ...payload }, () => { let _ = chrome.runtime.lastError; });
+                    } catch (_) {}
+                };
+
+                let ok = 0;
+                let fail = 0;
+                const activatedIds = [];
+                const errors = [];
+
+                for (let i = 0; i < lots.length; i++) {
+                    const lot = lots[i];
+                    const offerId = String(lot.offerId || lot.id || '');
+                    const nodeId = String(lot.nodeId || '');
+                    const title = lot.title || lot.name || `Лот #${offerId}`;
+                    if (!offerId) { fail++; continue; }
+
+                    emitProgress({ current: i + 1, total: lots.length, ok, fail, offerId, title, status: 'working' });
+
+                    try {
+                        const headers = auth.golden_key && auth.golden_key !== 'active_session'
+                            ? { 'Cookie': auth.phpsessid ? `golden_key=${auth.golden_key}; PHPSESSID=${auth.phpsessid}` : `golden_key=${auth.golden_key}` }
+                            : {};
+                        const editUrl = nodeId
+                            ? `https://funpay.com/lots/offerEdit?node=${nodeId}&offer=${offerId}`
+                            : `https://funpay.com/lots/offerEdit?offer=${offerId}`;
+                        const editRes = await fetchWithTabFallback(editUrl, { credentials: 'include', cache: 'no-store', headers });
+                        if (!editRes.ok) throw new Error(`HTTP ${editRes.status}`);
+                        const editHtml = await editRes.text();
+                        const formInfo = await parseHtmlViaOffscreen(editHtml, 'parseLotEditFormEntries');
+                        if (!formInfo || !Array.isArray(formInfo.entries)) {
+                            throw new Error('Форма редактирования не найдена (лот мог быть удалён)');
+                        }
+
+                        const buildBody = (curAuth) => {
+                            const params = new URLSearchParams();
+                            let hasOfferId = false;
+                            let hasNodeId = false;
+                            for (const [k, v] of formInfo.entries) {
+                                if (k === 'csrf_token' || k === 'deleted' || k === 'active' || k === 'location') continue;
+                                if (k === 'offer_id') { hasOfferId = true; params.append('offer_id', offerId); continue; }
+                                if (k === 'node_id') { hasNodeId = true; }
+                                params.append(k, v);
+                            }
+                            if (!hasOfferId) params.append('offer_id', offerId);
+                            if (!hasNodeId && (formInfo.nodeId || nodeId)) params.append('node_id', formInfo.nodeId || nodeId);
+                            params.append('csrf_token', curAuth.csrf_token);
+                            params.append('active', 'on');
+                            params.append('location', 'trade');
+                            return params;
+                        };
+
+                        const doPost = async (curAuth) => {
+                            const postHeaders = {
+                                'X-Requested-With': 'XMLHttpRequest',
+                                'X-Csrf-Token': curAuth.csrf_token,
+                                'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
+                                'Accept': 'application/json, text/javascript, */*; q=0.01'
+                            };
+                            if (curAuth.golden_key && curAuth.golden_key !== 'active_session') {
+                                postHeaders['Cookie'] = curAuth.phpsessid
+                                    ? `golden_key=${curAuth.golden_key}; PHPSESSID=${curAuth.phpsessid}`
+                                    : `golden_key=${curAuth.golden_key}`;
+                            }
+                            return await fetchWithTabFallback('https://funpay.com/lots/offerSave', {
+                                method: 'POST',
+                                credentials: 'include',
+                                headers: postHeaders,
+                                body: buildBody(curAuth)
+                            });
+                        };
+
+                        let saveResp = await doPost(auth);
+                        if (saveResp.status === 429) {
+                            await new Promise(r => setTimeout(r, 2500));
+                            saveResp = await doPost(auth);
+                        }
+                        let rawText = await saveResp.text();
+                        let result = null;
+                        try { result = JSON.parse(rawText); } catch (_) {}
+
+                        const isCsrfErr = saveResp.status === 400 && (!result || result.error === 1 || result.error === true) &&
+                            (!result?.msg || /обновит|csrf|token|session|auth|сесси/i.test(result.msg || ''));
+                        if (isCsrfErr) {
+                            _authCache = null;
+                            _authCacheTime = 0;
+                            const freshAuth = await getAuthDetailsForBackground(true);
+                            if (freshAuth?.csrf_token) {
+                                auth = freshAuth;
+                                saveResp = await doPost(auth);
+                                rawText = await saveResp.text();
+                                try { result = JSON.parse(rawText); } catch (_) {}
+                            }
+                        }
+
+                        const hasError = !result || result.error === 1 || result.error === true || result.done === false ||
+                            (result.errors && (Array.isArray(result.errors) ? result.errors.length : Object.keys(result.errors).length));
+                        if (hasError) {
+                            let errMsg = result?.msg || '';
+                            if (result?.errors) {
+                                const parts = Array.isArray(result.errors)
+                                    ? result.errors.map(e => Array.isArray(e) ? (e[1] || e[0]) : String(e))
+                                    : Object.values(result.errors).map(v => String(v));
+                                if (parts.length) errMsg = (errMsg ? errMsg + ': ' : '') + parts.join('; ');
+                            }
+                            throw new Error(errMsg || `HTTP ${saveResp.status}`);
+                        }
+
+                        ok++;
+                        activatedIds.push(offerId);
+                        emitProgress({ current: i + 1, total: lots.length, ok, fail, offerId, title, status: 'ok' });
+                    } catch (err) {
+                        fail++;
+                        errors.push({ offerId, nodeId, title, error: err.message });
+                        emitProgress({ current: i + 1, total: lots.length, ok, fail, offerId, title, status: 'error', error: err.message });
+                    }
+
+                    if (i < lots.length - 1) {
+                        await new Promise(r => setTimeout(r, 650));
+                    }
+                }
+
+                // Удаляем успешно включённые лоты из foxenDeactivatedLots
+                if (activatedIds.length > 0) {
+                    const doneSet = new Set(activatedIds);
+                    const stored = await fxnStorageGet(['foxenDeactivatedLots']);
+                    const prev = Array.isArray(stored?.foxenDeactivatedLots) ? stored.foxenDeactivatedLots : [];
+                    const next = prev.filter(l => l && !doneSet.has(String(l.offerId)));
+                    if (next.length !== prev.length) {
+                        await (typeof browser !== 'undefined' ? browser : chrome).storage.local.set({ foxenDeactivatedLots: next });
+                    }
+                }
+
+                sendResponse({ success: true, total: lots.length, ok, fail, activatedIds, errors });
+            } catch (e) {
+                sendResponse({ success: false, error: e.message });
             }
         })();
         return true;
@@ -3856,10 +4333,12 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     if (request.action === 'resetSalesStorage') {
         (async () => {
             try {
+                _salesCycleGen++;
+                _salesCycleRunning = false;
                 await FPTSalesDB.clearAll();
                 await FPTSalesDB.setMeta('migratedFromLocal', true); // не тянуть старьё обратно
                 await storageRemove([
-                    'foxenSalesData', 'foxenFirstOrderId', 'foxenLastOrderId', 'foxenSalesLastUpdate'
+                    'foxenSalesData', 'foxenFirstOrderId', 'foxenLastOrderId', 'foxenSalesLastUpdate', 'foxenSalesError'
                 ]);
                 sendResponse({ success: true });
             } catch (e) {
@@ -3899,8 +4378,11 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     if (request.action === 'resetPurchasesStorage') {
         (async () => {
             try {
+                _purchasesCycleGen++;
+                _purchasesCycleRunning = false;
                 await FPTPurchasesDB.clearAll();
-                await storageRemove(['foxenPurchasesLastUpdate']);
+                await FPTPurchasesDB.setMeta('migratedFromLocal', true);
+                await storageRemove(['foxenPurchasesLastUpdate', 'foxenPurchasesError']);
                 sendResponse({ success: true });
             } catch (e) {
                 sendResponse({ success: false, error: e.message });
@@ -3955,7 +4437,11 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     if (request.action === 'getUserLotsList') {
         (async () => {
             try {
-                const response = await fetch(`https://funpay.com/users/${request.userId}/`);
+                const auth = await getAuthDetailsForBackground();
+                const headers = auth.golden_key && auth.golden_key !== 'active_session'
+                    ? { 'Cookie': auth.phpsessid ? `golden_key=${auth.golden_key}; PHPSESSID=${auth.phpsessid}` : `golden_key=${auth.golden_key}` }
+                    : {};
+                const response = await fetchWithTabFallback(`https://funpay.com/users/${request.userId}/`, { credentials: 'include', cache: 'no-store', headers });
                 const html = await response.text();
                 const lots = await parseHtmlViaOffscreen(html, 'parseUserLotsList');
                 sendResponse(lots);
@@ -4007,11 +4493,19 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
         (async () => {
             try {
                 const requestedUser = (request.currentUsername || '').trim();
+                const storeId = sender?.tab?.cookieStoreId || null;
                 let targetKey = null;
                 let targetPhp = null;
 
-                // 1) Если передан username активного пользователя, проверяем сохранённые аккаунты foxenAccounts
-                if (requestedUser) {
+                // 1) Всегда сначала берём ЖИВУЮ куку из браузера (из контейнера вкладки-отправителя),
+                //    чтобы не использовать устаревший/отозванный ключ из foxenAccounts.
+                const gkCookie = await fxnFindGoldenKey(storeId);
+                if (gkCookie?.value) targetKey = gkCookie.value;
+                const phpCookie = await fxnFindPhpSessId(storeId);
+                if (phpCookie?.value) targetPhp = phpCookie.value;
+
+                // 2) Fallback: если живой куки нет, пробуем найти ключ по имени в foxenAccounts
+                if (!targetKey && requestedUser) {
                     try {
                         const stored = await fxnStorageGet(['foxenAccounts']);
                         const accs = stored?.foxenAccounts || [];
@@ -4020,15 +4514,6 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
                             targetKey = matched.key;
                         }
                     } catch (_) {}
-                }
-
-                // 2) Если ключ не найден по имени, проверяем куки вкладки-отправителя (sender tab)
-                if (!targetKey) {
-                    const storeId = sender?.tab?.cookieStoreId || null;
-                    const gkCookie = await fxnFindGoldenKey(storeId);
-                    if (gkCookie?.value) targetKey = gkCookie.value;
-                    const phpCookie = await fxnFindPhpSessId(storeId);
-                    if (phpCookie?.value) targetPhp = phpCookie.value;
                 }
 
                 if (!targetKey) {
@@ -4040,42 +4525,27 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
                 const ua = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36';
                 const supportBase = 'https://support.funpay.com';
 
-                // Синхронизация golden_key для support.funpay.com
+                // Синхронизация golden_key ТОЛЬКО для support.funpay.com.
+                // КРИТИЧЕСКИ ВАЖНО: Никогда не перезаписываем куки на funpay.com / .funpay.com —
+                // это вызывает конфликт дубликатов/сессий и разлогинивает пользователя.
                 async function syncSupportCookies() {
                     if (!targetKey) return;
                     try {
                         const currentYearExpiry = Math.floor(Date.now() / 1000) + (365 * 24 * 60 * 60);
-
-                        // Проверяем текущую куку golden_key на .funpay.com
-                        const existing = await fxnFindGoldenKey();
-                        const expirationDate = (existing && existing.expirationDate && existing.expirationDate > Math.floor(Date.now() / 1000))
-                            ? existing.expirationDate
-                            : currentYearExpiry;
-
-                        // Если кука на .funpay.com отсутствует или имеет другой ключ или потеряла expirationDate, обновляем с сохранением срока
-                        if (!existing || existing.value !== targetKey || !existing.expirationDate) {
-                            await fxnSetCookie({
-                                url: 'https://funpay.com/',
+                        const existingSupport = await fxnGetCookie('https://support.funpay.com/', 'golden_key', storeId);
+                        if (!existingSupport || existingSupport.value !== targetKey) {
+                            const cookieDetails = {
+                                url: 'https://support.funpay.com/',
                                 name: 'golden_key',
                                 value: targetKey,
-                                domain: '.funpay.com',
                                 path: '/',
                                 secure: true,
                                 sameSite: 'lax',
-                                expirationDate
-                            });
+                                expirationDate: currentYearExpiry
+                            };
+                            if (storeId) cookieDetails.storeId = storeId;
+                            await fxnSetCookie(cookieDetails);
                         }
-
-                        // Для support.funpay.com устанавливаем куку с обязательным expirationDate (1 год)
-                        await fxnSetCookie({
-                            url: 'https://support.funpay.com/',
-                            name: 'golden_key',
-                            value: targetKey,
-                            path: '/',
-                            secure: true,
-                            sameSite: 'lax',
-                            expirationDate
-                        });
                     } catch (_) {}
                     // ВНИМАНИЕ: PHPSESSID от funpay.com нельзя устанавливать на support.funpay.com, это разные сессии!
                 }
@@ -4130,13 +4600,12 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
                         console.warn('[Foxen Support] Tab proxy fetch failed, falling back to background fetch:', tabFetchErr);
                     }
 
-                    // 2) Фоновый fetch из Service Worker
+                    // 2) Фоновый fetch из Service Worker (без подмены User-Agent)
                     let resp = await fetch(url, {
                         ...opts,
                         credentials: 'include',
                         headers: {
-                            ...(opts.headers || {}),
-                            'User-Agent': ua
+                            ...(opts.headers || {})
                         }
                     });
 
@@ -4146,14 +4615,13 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
                             await fetch('https://funpay.com/support/', {
                                 method: 'GET',
                                 credentials: 'include',
-                                redirect: 'follow',
-                                headers: { 'User-Agent': ua }
+                                redirect: 'follow'
                             });
                             await syncSupportCookies();
                             resp = await fetch(url, {
                                 ...opts,
                                 credentials: 'include',
-                                headers: { ...(opts.headers || {}), 'User-Agent': ua }
+                                headers: { ...(opts.headers || {}) }
                             });
                         } catch (_) {}
                     }
@@ -4578,7 +5046,29 @@ function setupInitialAlarms() {
     });
 }
 
-chrome.runtime.onStartup.addListener(setupInitialAlarms);
+async function syncHostPermissionBadge() {
+    try {
+        const extApi = (typeof browser !== 'undefined' && browser.permissions) ? browser : chrome;
+        const permApi = extApi?.permissions;
+        const actionApi = extApi?.action || extApi?.browserAction || (typeof chrome !== 'undefined' ? (chrome.action || chrome.browserAction) : null);
+        if (!permApi?.contains || !actionApi) return;
+
+        const granted = await Promise.resolve(permApi.contains({ origins: ['https://funpay.com/*'] }));
+        if (!granted) {
+            await Promise.resolve(actionApi.setBadgeText?.({ text: '!' })).catch(() => {});
+            await Promise.resolve(actionApi.setBadgeBackgroundColor?.({ color: '#f59e0b' })).catch(() => {});
+            await Promise.resolve(actionApi.setTitle?.({ title: 'Foxen: требуется доступ к funpay.com — нажмите на иконку' })).catch(() => {});
+        } else {
+            await Promise.resolve(actionApi.setBadgeText?.({ text: '' })).catch(() => {});
+            await Promise.resolve(actionApi.setTitle?.({ title: 'Foxen' })).catch(() => {});
+        }
+    } catch (_) {}
+}
+
+chrome.runtime.onStartup.addListener(() => {
+    setupInitialAlarms();
+    syncHostPermissionBadge();
+});
 
 chrome.runtime.onInstalled.addListener((details) => {
     if (details.reason === 'install') {
@@ -4594,10 +5084,18 @@ chrome.runtime.onInstalled.addListener((details) => {
     }
     
     setupInitialAlarms();
+    syncHostPermissionBadge();
 });
+
+try {
+    const _permExtApi = (typeof browser !== 'undefined' && browser.permissions) ? browser : chrome;
+    _permExtApi?.permissions?.onAdded?.addListener(() => { syncHostPermissionBadge(); });
+    _permExtApi?.permissions?.onRemoved?.addListener(() => { syncHostPermissionBadge(); });
+} catch (_) {}
 
 // Всегда запускаем инициализацию движка при старте/пробуждении Service Worker
 setupInitialAlarms();
+syncHostPermissionBadge();
 
 
 chrome.storage.onChanged.addListener((changes, area) => {

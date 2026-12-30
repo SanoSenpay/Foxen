@@ -248,90 +248,91 @@
         }
 
         async loadSettings() {
-            return new Promise((resolve) => {
-                const storage = this.getStorage();
-                if (!storage) {
-                    this.pages = getDefaultPages();
-                    this.catalogGames = [];
-                    this.shortcut = { ...DEFAULT_SHORTCUT };
-                    resolve();
-                    return;
-                }
-                storage.get([STORAGE_PAGES_KEY, STORAGE_CATALOG_KEY, STORAGE_CATALOG_TIME, STORAGE_HOTKEY_KEY], (res) => {
-                    if (res && Array.isArray(res[STORAGE_PAGES_KEY]) && res[STORAGE_PAGES_KEY].length > 0) {
-                        let hasMigrated = false;
-                        this.pages = res[STORAGE_PAGES_KEY].map(page => {
-                            const updated = { ...page };
-                            if (updated.id === 'orders_buyer' || updated.url === '/orders/buyer' || updated.url === 'https://funpay.com/orders/buyer' || updated.desc === '/orders/buyer') {
-                                if (updated.url !== '/orders/') {
-                                    updated.url = '/orders/';
-                                    hasMigrated = true;
-                                }
-                                if (updated.desc === '/orders/buyer' || !updated.desc) {
-                                    updated.desc = '/orders/';
-                                    hasMigrated = true;
-                                }
+            const storage = this.getStorage();
+            if (!storage) {
+                this.pages = getDefaultPages();
+                this.catalogGames = [];
+                this.shortcut = { ...DEFAULT_SHORTCUT };
+                return;
+            }
+            try {
+                const res = await storage.get([STORAGE_PAGES_KEY, STORAGE_CATALOG_KEY, STORAGE_CATALOG_TIME, STORAGE_HOTKEY_KEY]);
+                if (res && Array.isArray(res[STORAGE_PAGES_KEY]) && res[STORAGE_PAGES_KEY].length > 0) {
+                    let hasMigrated = false;
+                    this.pages = res[STORAGE_PAGES_KEY].map(page => {
+                        const updated = { ...page };
+                        if (updated.id === 'orders_buyer' || updated.url === '/orders/buyer' || updated.url === 'https://funpay.com/orders/buyer' || updated.desc === '/orders/buyer') {
+                            if (updated.url !== '/orders/') {
+                                updated.url = '/orders/';
+                                hasMigrated = true;
                             }
-                            if (updated.id === 'finance' || updated.url === '/account/finance' || updated.url === 'https://funpay.com/account/finance' || updated.desc === '/account/finance') {
-                                if (updated.url !== '/account/balance') {
-                                    updated.url = '/account/balance';
-                                    hasMigrated = true;
-                                }
-                                if (updated.desc === '/account/finance' || !updated.desc) {
-                                    updated.desc = '/account/balance';
-                                    hasMigrated = true;
-                                }
+                            if (updated.desc === '/orders/buyer' || !updated.desc) {
+                                updated.desc = '/orders/';
+                                hasMigrated = true;
                             }
-                            if (updated.id === 'orders_trade') {
-                                if (updated.url !== '/orders/trade') {
-                                    updated.url = '/orders/trade';
-                                    hasMigrated = true;
-                                }
-                                if (updated.desc === '/orders' || !updated.desc) {
-                                    updated.desc = '/orders/trade';
-                                    hasMigrated = true;
-                                }
-                            }
-                            return updated;
-                        });
-                        if (hasMigrated) {
-                            this.savePages();
                         }
-                    } else {
-                        this.pages = getDefaultPages();
+                        if (updated.id === 'finance' || updated.url === '/account/finance' || updated.url === 'https://funpay.com/account/finance' || updated.desc === '/account/finance') {
+                            if (updated.url !== '/account/balance') {
+                                updated.url = '/account/balance';
+                                hasMigrated = true;
+                            }
+                            if (updated.desc === '/account/finance' || !updated.desc) {
+                                updated.desc = '/account/balance';
+                                hasMigrated = true;
+                            }
+                        }
+                        if (updated.id === 'orders_trade') {
+                            if (updated.url !== '/orders/trade') {
+                                updated.url = '/orders/trade';
+                                hasMigrated = true;
+                            }
+                            if (updated.desc === '/orders' || !updated.desc) {
+                                updated.desc = '/orders/trade';
+                                hasMigrated = true;
+                            }
+                        }
+                        return updated;
+                    });
+                    if (hasMigrated) {
                         this.savePages();
                     }
+                } else {
+                    this.pages = getDefaultPages();
+                    this.savePages();
+                }
 
-                    if (res && Array.isArray(res[STORAGE_CATALOG_KEY]) && res[STORAGE_CATALOG_KEY].length > 0) {
-                        this.catalogGames = res[STORAGE_CATALOG_KEY];
-                        const lastTime = res[STORAGE_CATALOG_TIME] || 0;
-                        if (Date.now() - lastTime > CATALOG_CACHE_TTL) {
-                            setTimeout(() => this.refreshCatalog(false), 2000);
-                        }
-                    } else {
-                        this.catalogGames = [];
+                if (res && Array.isArray(res[STORAGE_CATALOG_KEY]) && res[STORAGE_CATALOG_KEY].length > 0) {
+                    this.catalogGames = res[STORAGE_CATALOG_KEY];
+                    const lastTime = res[STORAGE_CATALOG_TIME] || 0;
+                    if (Date.now() - lastTime > CATALOG_CACHE_TTL) {
+                        setTimeout(() => this.refreshCatalog(false), 2000);
                     }
+                } else {
+                    this.catalogGames = [];
+                }
 
-                    const savedShortcut = res ? res[STORAGE_HOTKEY_KEY] : null;
-                    if (savedShortcut) {
-                        // Migrate legacy Ctrl+Q or invalid shortcuts to Alt+Q
-                        const isOldCtrlQ = savedShortcut.ctrlKey && !savedShortcut.altKey && 
-                            (savedShortcut.code === 'KeyQ' || savedShortcut.key === 'q' || savedShortcut.label === 'Ctrl + Q');
-                        if (isOldCtrlQ) {
-                            this.shortcut = { ...DEFAULT_SHORTCUT };
-                            this.saveShortcut();
-                        } else if (savedShortcut.label) {
-                            this.shortcut = savedShortcut;
-                        } else {
-                            this.shortcut = { ...DEFAULT_SHORTCUT };
-                        }
+                const savedShortcut = res ? res[STORAGE_HOTKEY_KEY] : null;
+                if (savedShortcut) {
+                    // Migrate legacy Ctrl+Q or invalid shortcuts to Alt+Q
+                    const isOldCtrlQ = savedShortcut.ctrlKey && !savedShortcut.altKey && 
+                        (savedShortcut.code === 'KeyQ' || savedShortcut.key === 'q' || savedShortcut.label === 'Ctrl + Q');
+                    if (isOldCtrlQ) {
+                        this.shortcut = { ...DEFAULT_SHORTCUT };
+                        this.saveShortcut();
+                    } else if (savedShortcut.label) {
+                        this.shortcut = savedShortcut;
                     } else {
                         this.shortcut = { ...DEFAULT_SHORTCUT };
                     }
-
-                    resolve();
-                });
-            });
+                } else {
+                    this.shortcut = { ...DEFAULT_SHORTCUT };
+                }
+            } catch (err) {
+                console.warn('[Foxen QuickPages] Failed to load settings:', err);
+                this.pages = getDefaultPages();
+                this.catalogGames = [];
+                this.shortcut = { ...DEFAULT_SHORTCUT };
+            }
         }
 
         savePages() {

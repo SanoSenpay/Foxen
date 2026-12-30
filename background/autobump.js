@@ -43,9 +43,66 @@ async function getAuthDetails() {
     return { cookies, userId, csrfToken, golden_key: auth.golden_key, phpsessid: auth.phpsessid };
 }
 
-async function raiseCategory(categoryData, auth) {
+export function extractNodeIdFromCatId(catId) {
+    const m = String(catId || '').match(/\/(?:lots|chips)\/(\d+)/);
+    return m ? m[1] : null;
+}
+
+export function filterBumpCategories(categories, opts = {}) {
+    const {
+        foxenSelectiveBumpEnabled = false,
+        foxenSelectedBumpCategories = [],
+        foxenBumpOnlyAutoDelivery = false,
+        foxenExcludedBumpCategories = []
+    } = opts;
+
+    const excludedCatSet = new Set((foxenExcludedBumpCategories || []).map(String));
+    const selectedCatSet = new Set((foxenSelectedBumpCategories || []).map(String));
+
+    let list = Array.isArray(categories) ? categories.slice() : [];
+    const excludedNodeIds = new Set();
+
+    // Собираем node_id исключённых категорий
+    for (const catId of excludedCatSet) {
+        const nid = extractNodeIdFromCatId(catId);
+        if (nid) excludedNodeIds.add(nid);
+    }
+
+    if (foxenBumpOnlyAutoDelivery) {
+        list = list.filter(cat => cat.hasAutoDelivery);
+    }
+
+    let allowedNodeIds = null;
+    if (foxenSelectiveBumpEnabled) {
+        if (selectedCatSet.size === 0) {
+            return { filtered: [], excludedNodeIds, allowedNodeIds: new Set(), selectiveEmpty: true };
+        }
+        allowedNodeIds = new Set();
+        for (const catId of selectedCatSet) {
+            const nid = extractNodeIdFromCatId(catId);
+            if (nid) allowedNodeIds.add(nid);
+        }
+        list = list.filter(cat => selectedCatSet.has(String(cat.id)));
+    }
+
+    const filtered = list.filter(cat => !excludedCatSet.has(String(cat.id || '')));
+
+    return { filtered, excludedNodeIds, allowedNodeIds, selectiveEmpty: false };
+}
+
+export function filterModalNodeIds(nodeIds, excludedNodeIds, allowedNodeIds) {
+    return (Array.isArray(nodeIds) ? nodeIds : []).filter(id => {
+        const sid = String(id);
+        if (excludedNodeIds && excludedNodeIds.has(sid)) return false;
+        if (allowedNodeIds && !allowedNodeIds.has(sid)) return false;
+        return true;
+    });
+}
+
+async function raiseCategory(categoryData, auth, filterSets = {}) {
     const { cookies, csrfToken } = auth;
     const { gameId, nodeId, categoryName } = categoryData;
+    const { excludedNodeIds = null, allowedNodeIds = null } = filterSets;
     
     const initialData = new URLSearchParams({ game_id: gameId, node_id: nodeId });
     const headers = {
@@ -71,7 +128,8 @@ async function raiseCategory(categoryData, auth) {
             const modalHtml = jsonResponse.modal;
             
             const checkboxRegex = /<div class="checkbox"[^>]*>.*?<input[^>]*value="(\d+)"/g;
-            const nodeIds = Array.from(modalHtml.matchAll(checkboxRegex), match => match[1]);
+            const rawNodeIds = Array.from(modalHtml.matchAll(checkboxRegex), match => match[1]);
+            const nodeIds = filterModalNodeIds(rawNodeIds, excludedNodeIds, allowedNodeIds);
 
             if (nodeIds.length > 0) {
                 const multiRaiseData = new URLSearchParams();
@@ -88,7 +146,10 @@ async function raiseCategory(categoryData, auth) {
                 responseText = await response.text();
 
             } else {
-                await logToConsole(`Не поднято: ${categoryName}. Причина: Модальное окно не содержит подкатегорий для поднятия.`);
+                const reason = rawNodeIds.length > 0
+                    ? 'Все подкатегории исключены настройками пользователя.'
+                    : 'Модальное окно не содержит подкатегорий для поднятия.';
+                await logToConsole(`Не поднято: ${categoryName}. Причина: ${reason}`);
                 return false;
             }
         }
@@ -118,7 +179,12 @@ export async function runBumpCycle() {
     _isBumpCycleRunning = true;
     const summary = { raised: 0, errors: 0, skipped: 0, raisedNames: [], skippedNames: [] };
     try {
-        const { foxenSelectiveBumpEnabled, foxenSelectedBumpCategories, foxenBumpOnlyAutoDelivery } = await (typeof browser !== 'undefined' ? browser : chrome).storage.local.get(['foxenSelectiveBumpEnabled', 'foxenSelectedBumpCategories', 'foxenBumpOnlyAutoDelivery']);
+        const storageOpts = await (typeof browser !== 'undefined' ? browser : chrome).storage.local.get([
+            'foxenSelectiveBumpEnabled',
+            'foxenSelectedBumpCategories',
+            'foxenBumpOnlyAutoDelivery',
+            'foxenExcludedBumpCategories'
+        ]);
 
         const auth = await getAuthDetails();
         const userUrl = `https://funpay.com/users/${auth.userId}/`;
@@ -127,19 +193,20 @@ export async function runBumpCycle() {
         const userPageHtml = await userPageResponse.text();
 
         // Получаем структурированный список категорий
-        let categories = await parseHtmlViaOffscreen(userPageHtml, 'parseUserCategories');
-        
-        // Фильтр по автовыдаче
-        if (foxenBumpOnlyAutoDelivery) {
+        const rawCategories = await parseHtmlViaOffscreen(userPageHtml, 'parseUserCategories');
+
+        if (storageOpts.foxenBumpOnlyAutoDelivery) {
             await logToConsole(`Режим "Только автовыдача" активен. Фильтрация...`);
-            categories = categories.filter(cat => cat.hasAutoDelivery);
+        }
+        if (storageOpts.foxenSelectiveBumpEnabled && storageOpts.foxenSelectedBumpCategories?.length) {
+            await logToConsole(`Режим выборочного поднятия активен. Выбрано категорий: ${storageOpts.foxenSelectedBumpCategories.length}.`);
+        }
+        if ((storageOpts.foxenExcludedBumpCategories?.length || 0) > 0) {
+            await logToConsole(`Исключено категорий: ${storageOpts.foxenExcludedBumpCategories.length}.`);
         }
 
-        // Фильтр по выборочным категориям
-        if (foxenSelectiveBumpEnabled && foxenSelectedBumpCategories && foxenSelectedBumpCategories.length > 0) {
-            await logToConsole(`Режим выборочного поднятия активен. Выбрано категорий: ${foxenSelectedBumpCategories.length}.`);
-            categories = categories.filter(cat => foxenSelectedBumpCategories.includes(cat.id));
-        } else if (foxenSelectiveBumpEnabled) {
+        const { filtered: categories, excludedNodeIds, allowedNodeIds, selectiveEmpty } = filterBumpCategories(rawCategories, storageOpts);
+        if (selectiveEmpty) {
             await logToConsole("Выборочное поднятие включено, но категории не выбраны. Ничего не будет поднято.");
             return summary;
         }
@@ -181,7 +248,7 @@ export async function runBumpCycle() {
                     nodeId: raiseButtonMatch[2],
                     categoryName: categoryName
                 };
-                const ok = await raiseCategory(categoryData, auth);
+                const ok = await raiseCategory(categoryData, auth, { excludedNodeIds, allowedNodeIds });
                 if (ok) {
                     summary.raised++;
                     summary.raisedNames.push(categoryName);

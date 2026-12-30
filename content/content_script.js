@@ -8,10 +8,31 @@
     }
 
     // --- ПИНГ ДЛЯ АВТОПОДНЯТИЯ (Решение проблемы засыпания) ---
-    // Каждые 30 секунд отправляем пинг в фоновый скрипт.
-    // Если фоновый скрипт спал (проблема MV3 / Firefox), это его разбудит.
-    // Фоновый скрипт сам решит, пришло ли время для запуска цикла.
+    // Пингуем фоновый скрипт каждые 30 секунд ТОЛЬКО когда вкладка видима
+    // и хотя бы одна фоновая автоматизация реально включена.
+    let _fxnHasActiveAutomation = false;
+    const _FXN_AUTO_KEYS = ['enableAutoBump', 'foxenSmartBump', 'foxenAutoResponder', 'enableAutoDelivery'];
+    const _syncAutoFlag = (obj) => {
+        if (!obj || typeof obj !== 'object') return;
+        _fxnHasActiveAutomation = _FXN_AUTO_KEYS.some(k => {
+            const v = obj[k];
+            return v === true || (v && typeof v === 'object' && v.enabled === true);
+        });
+    };
+    try {
+        const _extApi = typeof browser !== 'undefined' ? browser : chrome;
+        if (_extApi?.storage?.local) {
+            Promise.resolve(_extApi.storage.local.get(_FXN_AUTO_KEYS)).then(_syncAutoFlag).catch(() => {});
+        }
+        _extApi?.storage?.onChanged?.addListener((changes, area) => {
+            if (area !== 'local') return;
+            if (_FXN_AUTO_KEYS.some(k => k in changes)) {
+                Promise.resolve(_extApi.storage.local.get(_FXN_AUTO_KEYS)).then(_syncAutoFlag).catch(() => {});
+            }
+        });
+    } catch (_) {}
     setInterval(() => {
+        if (document.hidden || !_fxnHasActiveAutomation) return;
         try {
             const extApi = typeof browser !== 'undefined' ? browser : chrome;
             extApi.runtime.sendMessage({ action: 'fxnAutobumpPing' }).catch(() => {});
@@ -176,7 +197,6 @@
                 if (typeof initializeAutoReview === 'function') await safeRun(initializeAutoReview);
                 if (typeof initializeAILotAudit === 'function') await safeRun(initializeAILotAudit);
                 if (typeof initializeAISettings === 'function') await safeRun(initializeAISettings);
-                if (typeof initTicketsTab === 'function') await safeRun(initTicketsTab);
                 if (typeof initializeSettingsIO === 'function') await safeRun(initializeSettingsIO);
                 if (typeof initBulkLotEditor === 'function') await safeRun(initBulkLotEditor);
                 if (typeof initAutoDeliveryUI === 'function') await safeRun(initAutoDeliveryUI);
@@ -191,34 +211,46 @@
 
     function fxnCloseAllDropdowns() {
         try {
-            const openDropdowns = document.querySelectorAll('.dropdown.open, .btn-group.open, .open, .show, [data-toggle="dropdown"][aria-expanded="true"]');
+            let closedCount = 0;
+            const openDropdowns = document.querySelectorAll('.dropdown.open, .btn-group.open, .dropdown.show, .btn-group.show, [data-toggle="dropdown"][aria-expanded="true"], #header .open, #header .show');
             openDropdowns.forEach(el => {
+                if (el.closest?.('.foxen-popup, #foxenMainPopup')) return;
                 el.classList.remove('open');
                 el.classList.remove('show');
                 if (el.hasAttribute('aria-expanded')) {
                     el.setAttribute('aria-expanded', 'false');
                 }
+                closedCount++;
             });
 
             document.querySelectorAll('.dropdown-menu').forEach(menu => {
+                if (menu.closest?.('.foxen-popup, #foxenMainPopup')) return;
                 if (menu.parentElement && (menu.parentElement.classList.contains('open') || menu.parentElement.classList.contains('show'))) {
                     menu.parentElement.classList.remove('open');
                     menu.parentElement.classList.remove('show');
+                    closedCount++;
                 }
                 if (menu.style && menu.style.display === 'block') {
                     menu.style.display = '';
+                    closedCount++;
                 }
             });
 
             if (typeof window.$ === 'function') {
                 try {
-                    window.$('.dropdown.open, .btn-group.open, .open').removeClass('open show');
-                    window.$('[data-toggle="dropdown"]').attr('aria-expanded', 'false');
+                    const $open = window.$('.dropdown.open, .btn-group.open').not('.foxen-popup *, #foxenMainPopup *');
+                    if ($open.length) {
+                        $open.removeClass('open show');
+                        closedCount += $open.length;
+                    }
+                    window.$('[data-toggle="dropdown"]').not('.foxen-popup *, #foxenMainPopup *').attr('aria-expanded', 'false');
                     window.$('.dropdown-backdrop').remove();
                 } catch (_) {}
             }
 
-            document.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+            if (closedCount > 0) {
+                document.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+            }
         } catch (e) {
             console.warn('[Foxen] Failed to close dropdowns:', e);
         }
@@ -258,16 +290,18 @@
         const isMobile = fxnIsMobileDevice();
 
         if (popup.classList.contains('active')) {
-            popup.classList.remove('active');
-            popup.classList.remove('mobile-sidebar-open');
-            document.body.classList.remove('fxn-popup-open');
+            if (window.__fxnPopupOpeningTimer) {
+                clearTimeout(window.__fxnPopupOpeningTimer);
+                window.__fxnPopupOpeningTimer = null;
+            }
+            popup.classList.remove('active', 'fxn-opening', 'mobile-sidebar-open');
+            document.body.classList.remove('fxn-popup-open', 'fxn-popup-transparent-open');
             if (typeof window.closeFoxenMenuSettings === 'function') {
                 try { window.closeFoxenMenuSettings(); } catch (_) {}
             }
             if (typeof window.fxnSyncDockbarActive === 'function') {
                 window.fxnSyncDockbarActive();
             }
-            fxnCloseAllDropdowns();
         } else {
             document.body.classList.add('fxn-popup-open');
             if (isMobile) {
@@ -300,30 +334,71 @@
                     popup.classList.toggle('fxn-no-scrim', cachedScrim === 'false');
                 }
             } catch (_) {}
+
+            if (window.__fxnPopupOpeningTimer) {
+                clearTimeout(window.__fxnPopupOpeningTimer);
+                window.__fxnPopupOpeningTimer = null;
+            }
+            const isTransparentNow = popup.classList.contains('fxn-menu-transparent')
+                || popup.classList.contains('fxn-menu-blur')
+                || !!win?.classList.contains('transparent-theme')
+                || !!win?.classList.contains('glass-mode')
+                || document.documentElement?.getAttribute('data-fxn-popup-theme') === 'transparent';
+
+            if (!isMobile && !isTransparentNow) {
+                popup.classList.add('fxn-opening');
+                const cleanupOpening = () => {
+                    popup.classList.remove('fxn-opening');
+                    if (window.__fxnPopupOpeningTimer) {
+                        clearTimeout(window.__fxnPopupOpeningTimer);
+                        window.__fxnPopupOpeningTimer = null;
+                    }
+                };
+                win?.addEventListener('animationend', cleanupOpening, { once: true });
+                window.__fxnPopupOpeningTimer = setTimeout(cleanupOpening, 380);
+            } else {
+                popup.classList.remove('fxn-opening');
+            }
+
             popup.classList.add('active');
+            if (isTransparentNow) {
+                document.body.classList.add('fxn-popup-transparent-open');
+            }
+
             if (typeof window.switchFoxenPanel === 'function') {
+                const getActivePanelId = () => {
+                    const ap = popup.querySelector('.panel.active');
+                    return ap ? (ap.id || ap.dataset.page || '') : '';
+                };
+                let cachedPage = null;
+                try {
+                    cachedPage = localStorage.getItem('foxen_last_active_page') ?? sessionStorage.getItem('foxen_last_active_page');
+                } catch (_) {}
+                const initialPage = cachedPage || getActivePanelId() || 'general';
+                window.switchFoxenPanel(initialPage);
                 try {
                     const storage = (typeof browser !== 'undefined' ? browser : chrome).storage;
                     if (storage && storage.local) {
-                        storage.local.get('foxenLastActivePage', (data) => {
-                            window.switchFoxenPanel(data?.foxenLastActivePage || 'general');
+                        Promise.resolve(storage.local.get('foxenLastActivePage')).then((data) => {
+                            const targetPage = data?.foxenLastActivePage || 'general';
+                            if (targetPage !== initialPage) {
+                                window.switchFoxenPanel(targetPage);
+                            }
                             if (typeof window.fxnSyncDockbarActive === 'function') {
                                 window.fxnSyncDockbarActive();
                             }
-                        });
-                    } else {
-                        window.switchFoxenPanel('general');
+                        }).catch(() => {});
                     }
-                } catch (_) {
-                    window.switchFoxenPanel('general');
-                }
+                } catch (_) {}
             }
-            if (typeof applyFptMenuTransparency === 'function') applyFptMenuTransparency();
-            if (typeof syncFptMenuControls === 'function') syncFptMenuControls();
+            if (typeof syncFptMenuControls === 'function') {
+                syncFptMenuControls();
+            } else if (typeof applyFptMenuTransparency === 'function') {
+                applyFptMenuTransparency();
+            }
             if (typeof window.fxnSyncDockbarActive === 'function') {
                 window.fxnSyncDockbarActive();
             }
-            fxnCloseAllDropdowns();
         }
     };
 
@@ -339,9 +414,6 @@
             if (btn) {
                 e.preventDefault();
                 e.stopPropagation();
-                if (typeof window.fxnCloseAllDropdowns === 'function') {
-                    window.fxnCloseAllDropdowns();
-                }
                 window.__fpTogglePopup();
             }
         }, true);
@@ -384,14 +456,6 @@
             applyHeaderButtonStylesEarly();
         }
 
-        // Direct listener
-        button?.addEventListener('click', (e) => {
-            e.preventDefault();
-            e.stopPropagation();
-            fxnCloseAllDropdowns();
-            window.__fpTogglePopup();
-        });
-        
         let hoverTimeout;
         button?.addEventListener('mouseenter', () => {
             hoverTimeout = setTimeout(() => {
@@ -732,6 +796,7 @@
         if (typeof initializeFPTIdentifier === 'function') initializeFPTIdentifier();
         initializeBlacklist();
         initializeUnconfirmedBalanceDisplay();
+        if (typeof initializePiggyBank === 'function') initializePiggyBank();
         initializeSalesFilters();
         // Apply saved Foxen button colour/size at load (panel itself builds with popup).
         if (typeof applyHeaderButtonStylesEarly === 'function') applyHeaderButtonStylesEarly();

@@ -191,19 +191,51 @@ function getCustomThemeCss(settings) {
 
     let baseCss = `
         body::before {
-            content: ''; position: fixed; left: 0; top: 0; width: 100vw; height: 100vh;
-            background: ${bgImageUrl} no-repeat center center;
-            background-size: cover;
+            content: '' !important;
+            position: fixed !important;
+            top: 0 !important;
+            right: 0 !important;
+            bottom: 0 !important;
+            left: 0 !important;
+            inset: 0 !important;
+            width: auto !important;
+            height: auto !important;
+            background-color: #0b0b0b !important;
+            background-image: ${bgImageUrl} !important;
+            background-repeat: no-repeat !important;
+            background-position: center center !important;
+            background-size: cover !important;
             filter: var(--fxn-theme-bg-filter, ${filterFallback});
             -webkit-filter: var(--fxn-theme-bg-filter, ${filterFallback});
-            z-index: -1;
-            pointer-events: none;
+            z-index: -1 !important;
+            pointer-events: none !important;
         }
-        html { background-color: #0b0b0b !important; color-scheme: dark !important; }
-        body, body.bg-light-style, .wrapper, .bg-light-style .wrapper, .content-orders, .bg-light-style .content-orders, .bg-light-color #header, .bg-light-color #footer, .wrapper-footer, .bg-light-style .wrapper-footer, #footer, .bg-light-style #footer { background: transparent !important; }
+        html {
+            background-color: #0b0b0b !important;
+            color-scheme: dark !important;
+            min-height: 100% !important;
+            height: auto !important;
+        }
+        body, body.bg-light-style {
+            min-height: 100% !important;
+            min-height: 100dvh !important;
+            height: auto !important;
+            background: transparent !important;
+            background-color: transparent !important;
+        }
+        .wrapper, .bg-light-style .wrapper {
+            min-height: 100vh !important;
+            min-height: 100dvh !important;
+            height: auto !important;
+            background: transparent !important;
+            background-color: transparent !important;
+        }
+        .content-orders, .bg-light-style .content-orders, .bg-light-color #header, .bg-light-color #footer, .wrapper-footer, .bg-light-style .wrapper-footer, #footer, .bg-light-style #footer { background: transparent !important; }
         .wrapper-content, .bg-light-style .wrapper-content, .wrapper-footer, .bg-light-style .wrapper-footer { background: transparent !important; background-color: rgba(0,0,0,0.4) !important; }
-        #header, header, #header.navbar-default, .bg-light-style #header, .bg-light-color #header { background: rgba(0,0,0,0.08) !important; background-color: rgba(0,0,0,0.08) !important; border-color: rgba(228, 228, 228, 0.4) !important; }
-        #header .navbar, #header .navbar-default, #header .container, #header .navbar-header, #header .navbar-collapse:not(.in):not(.collapsing) { background: transparent !important; background-color: transparent !important; backdrop-filter: none !important; -webkit-backdrop-filter: none !important; border-color: transparent !important; }
+        #header, header, .bg-light-style #header, .bg-light-color #header { background: transparent !important; background-color: transparent !important; backdrop-filter: none !important; -webkit-backdrop-filter: none !important; border: none !important; border-color: transparent !important; box-shadow: none !important; }
+        #header nav.navbar, #header nav.navbar.navbar-default { background: transparent !important; background-color: transparent !important; backdrop-filter: none !important; -webkit-backdrop-filter: none !important; border: 1px solid rgba(255, 255, 255, 0.12) !important; }
+        #header nav.navbar::before, #header nav.navbar.navbar-default::before { background: rgba(16, 18, 22, 0.72) !important; background-color: rgba(16, 18, 22, 0.72) !important; }
+        #header .container, #header .navbar-header, #header .navbar-collapse:not(.in):not(.collapsing) { background: transparent !important; background-color: transparent !important; backdrop-filter: none !important; -webkit-backdrop-filter: none !important; border-color: transparent !important; }
         body { font-family: '${settings.font}', Helvetica Neue, Helvetica, Arial, sans-serif; font-size: 14px; line-height: 1.428571429; color: #TEXT_COLOR# !important; }
         .profile-cover-img { background-clip: border-box; background: url(https://funpay.com/img/layout/profile-header.jpg) no-repeat center bottom; background-size: 100% auto; }
         .profile-cover { overflow: unset; }
@@ -213,9 +245,8 @@ function getCustomThemeCss(settings) {
         .game-title a { color: #ACCENT_COLOR# !important; text-decoration: none; }
         .navbar-right.logged .dropdown-menu { border-radius: 8px; }
         .user-link-name { color: #ACCENT_COLOR# !important; }
-        .product-page .page-content { background-color: rgba(0,0,0,0.6) !important; border-radius: 10px; margin-top: 12px; margin-bottom: 20px; padding: 20px; }
-        .chat-btn-image { background-color: transparent !important; border: 0px !important; color: #fff !important; }
-        .chat-btn-image:hover, .chat-btn-image:focus { background-color: transparent !important; border: 0px !important; color: #fff !important; }
+        .product-page .page-content { background-color: var(--fxn-theme-container-bg, ${containerBgRgba}) !important; border-radius: var(--fxn-chat-border-radius, 14px); margin-top: 12px; margin-bottom: 20px; padding: 20px; }
+        .product-page .page-content.fxn-has-glass-layer { background: transparent !important; background-color: transparent !important; }
         .btn-default:active:hover, .btn-default:active:focus, .btn-default:active.focus, .btn-default.active:hover, .btn-default.active:focus, .btn-default.active.focus { color: #fff !important; background-color: transparent !important; border: 0px !important; }
         .fa-info-circle:before { filter: brightness(0) invert(1); }
         .chat-form-input .form-group { transform: none !important; width: 100% !important; margin: 0 !important; }
@@ -270,7 +301,7 @@ function getCustomThemeCss(settings) {
         a.tc-item { color: #TEXT_COLOR# !important; text-decoration: none; }
         .cd { position: relative; z-index: 100; border-radius: 50%; width: 700px; height: 700px; filter: brightness(.8); border: 0px; }
         a.cd-satellite { transform: translate(-25px); }
-        .offer, .bg-light-style .offer { background: var(--fxn-theme-container-bg, ${containerBgRgba}) !important; background-color: var(--fxn-theme-container-bg, ${containerBgRgba}) !important; padding: 20px; border-radius: 10px; }
+        .offer, .bg-light-style .offer, .fxn-lot-banner-side-panel { background: var(--fxn-theme-container-bg, ${containerBgRgba}) !important; background-color: var(--fxn-theme-container-bg, ${containerBgRgba}) !important; padding: 20px; border-radius: 10px; }
         .tc, .bg-light-style .tc, .chat, .chat-full .chat, .chat-contacts, .chat-detail, .chat-bookmarks, .fxn-chat-translate-banner { background-color: var(--fxn-theme-container-bg, ${containerBgRgba}) !important; }
         .tc-finance { border-top: 0px solid #322f34; border-bottom: #322f34 0px solid; border-left: #322f34 0px solid; border-right: #322f34 0px solid; border-radius: 10px; }
         .modal-content, .bg-light-style .modal-content { background-color: var(--fxn-theme-container-bg, ${containerBgRgba}) !important; border: 0px solid #999; border-radius: 10px; -webkit-box-shadow: 0 3px 9px rgba(0, 0, 0, .5); box-shadow: 0 3px 9px #00000080; background-clip: padding-box; outline: 0; }
@@ -279,11 +310,9 @@ function getCustomThemeCss(settings) {
         .counter-item:hover, .counter-item:focus, .counter-item:active, .counter-item:active:hover { background: #0b0b0bad !important; color: #TEXT_COLOR# !important; }
         .counter-item.active { background: var(--fxn-theme-container-bg, ${containerBgRgba}) !important; color: #fff !important; }
         .counter-item.active:hover, .counter-item.active:focus, .counter-item.active:active, .counter-item.active:active:hover { background: #101010 !important; color: #fff !important; }
-        .form-control-box { background: transparent !important; border: 1px solid #fff; border-radius: 10px; }
+        .form-control-box { background: rgba(255, 255, 255, 0.04) !important; border: 1px solid rgba(255, 255, 255, 0.14); border-radius: 9px; }
         h5, .h5, .form-group>label { color: #fff !important; }
         .bootstrap-select .dropdown-menu.inner { background-color: #0f0f0f !important; }
-        .lot-field .lot-field-radio-box button { background-color: #161617 !important; color: #fbfbfb !important; }
-        .lot-field .lot-field-radio-box button:hover { color: #fff !important; background-color: #1b1b1b !important; }
         .btn-dark { background-color: #222 !important; border-radius: 10px; border-color: #fff; }
         .btn-gray:hover { background-color: #2a5590 !important; color: #fff !important; border-radius: 10px; border-color: #2a5590; }
 
@@ -299,25 +328,25 @@ function getCustomThemeCss(settings) {
             max-width: 100% !important;
             box-sizing: border-box !important;
             border-radius: var(--fxn-chat-border-radius, 14px) !important;
-            border: 1px solid var(--fxn-divider-color, rgba(255, 255, 255, 0.12)) !important;
+            border: 1px solid rgba(255, 255, 255, 0.05) !important;
             background: var(--fxn-theme-container-bg, ${containerBgRgba}) !important;
             backdrop-filter: blur(var(--fxn-theme-glass-blur, 16px)) saturate(140%) !important;
             -webkit-backdrop-filter: blur(var(--fxn-theme-glass-blur, 16px)) saturate(140%) !important;
-            box-shadow: var(--fxn-chat-box-shadow, 0 10px 30px rgba(0, 0, 0, 0.45)) !important;
+            box-shadow: 0 8px 22px rgba(0, 0, 0, 0.24) !important;
             overflow: hidden !important;
         }
-        .chat:not(.chat-full):not(.affix):not(.affix-bottom):not(.chat-float):not(:has(~ .chat-detail)) .chat-header,
+        .chat:not(.chat-full *):not(.chat-full):not(.affix):not(.affix-bottom):not(.chat-float):not(:has(~ .chat-detail)) .chat-header,
         .chat-promo .chat-header {
             border-top-left-radius: var(--fxn-chat-border-radius, 14px) !important;
             border-top-right-radius: var(--fxn-chat-border-radius, 14px) !important;
             border-bottom: 1px solid var(--fxn-divider-color, rgba(255, 255, 255, 0.08)) !important;
             padding: 10px 16px !important;
         }
-        .chat:not(.chat-full):not(.affix):not(.affix-bottom):not(.chat-float):not(:has(~ .chat-detail)) .chat-message-container {
+        .chat:not(.chat-full *):not(.chat-full):not(.affix):not(.affix-bottom):not(.chat-float):not(:has(~ .chat-detail)) .chat-message-container {
             border-left: none !important;
             border-right: none !important;
         }
-        .chat:not(.chat-full):not(.affix):not(.affix-bottom):not(.chat-float):not(:has(~ .chat-detail)) .chat-form {
+        .chat:not(.chat-full *):not(.chat-full):not(.affix):not(.affix-bottom):not(.chat-float):not(:has(~ .chat-detail)) .chat-form {
             border-top: 1px solid var(--fxn-divider-color, rgba(255, 255, 255, 0.08)) !important;
             border-bottom-left-radius: var(--fxn-chat-border-radius, 14px) !important;
             border-bottom-right-radius: var(--fxn-chat-border-radius, 14px) !important;
@@ -331,11 +360,11 @@ function getCustomThemeCss(settings) {
             margin-bottom: 0 !important;
             box-sizing: border-box !important;
             border-radius: var(--fxn-chat-border-radius, 14px) !important;
-            border: 1px solid var(--fxn-divider-color, rgba(255, 255, 255, 0.12)) !important;
+            border: 1px solid rgba(255, 255, 255, 0.05) !important;
             background: var(--fxn-theme-container-bg, ${containerBgRgba}) !important;
             backdrop-filter: blur(var(--fxn-theme-glass-blur, 16px)) saturate(140%) !important;
             -webkit-backdrop-filter: blur(var(--fxn-theme-glass-blur, 16px)) saturate(140%) !important;
-            box-shadow: var(--fxn-chat-box-shadow, 0 16px 40px rgba(0, 0, 0, 0.45)) !important;
+            box-shadow: 0 8px 22px rgba(0, 0, 0, 0.24) !important;
             overflow: hidden !important;
             display: flex !important;
             flex-direction: column !important;
@@ -344,9 +373,9 @@ function getCustomThemeCss(settings) {
         @media (min-width: 992px) {
             .chat.affix:not(.chat-full *):not(.chat-full) {
                 position: fixed !important;
-                top: 66px !important;
+                top: 76px !important;
                 width: 374px !important;
-                max-height: calc(100vh - 82px) !important;
+                max-height: calc(100vh - 92px) !important;
             }
             .chat.affix-bottom:not(.chat-full *):not(.chat-full) {
                 position: absolute !important;
@@ -390,15 +419,32 @@ function getCustomThemeCss(settings) {
             flex-shrink: 0 !important;
         }
 
-        /* Strict Mobile Responsive Chat Layout: 0% contacts peek, exact 50/50 split and clean header back button */
+        /* Mobile & Tablet Responsive Chat Layout: 100% single-pane switching (0% peek / 0% right clipping) */
+        @media (max-width: 991px) {
+            .chat-full,
+            .chat-full.chat-bookmarks-nonempty {
+                backdrop-filter: none !important;
+                -webkit-backdrop-filter: none !important;
+                isolation: auto !important;
+                transform: none !important;
+            }
+        }
         @media (max-width: 767px) {
             .chat-full-container {
-                padding: 0 !important;
+                padding: 6px 0 0 0 !important;
                 margin: 0 !important;
                 overflow: hidden !important;
                 width: 100% !important;
                 max-width: 100% !important;
                 box-sizing: border-box !important;
+            }
+            html.fxn-header-bottom .chat-full-container,
+            body.fxn-header-bottom .chat-full-container {
+                padding-top: 0 !important;
+            }
+            html:not(.fxn-header-bottom) #content.content-chat-index .chat-full {
+                height: calc(100dvh - 76px) !important;
+                max-height: calc(100dvh - 76px) !important;
             }
             .chat-full-container .container {
                 padding-left: 0 !important;
@@ -411,33 +457,49 @@ function getCustomThemeCss(settings) {
             }
             .chat-full {
                 display: flex !important;
-                width: 200% !important;
-                min-width: 200% !important;
-                max-width: 200% !important;
+                width: 100% !important;
+                min-width: 100% !important;
+                max-width: 100% !important;
                 box-sizing: border-box !important;
                 margin: 0 !important;
                 border-radius: 0 !important;
-                transform: translate3d(0, 0, 0);
-                -webkit-transition: transform .3s ease-in-out !important;
-                transition: transform .3s ease-in-out !important;
+                transform: none !important;
+                -webkit-transition: none !important;
+                transition: none !important;
+                overflow: hidden !important;
             }
             .chat-full.moved {
-                transform: translate3d(-50%, 0, 0) !important;
+                transform: none !important;
             }
-            .chat-full > .chat-contacts,
-            .chat-full > .chat {
-                width: 50% !important;
-                min-width: 50% !important;
-                max-width: 50% !important;
-                flex: 0 0 50% !important;
+            .chat-full:not(.moved) > .chat-contacts {
+                display: flex !important;
+                flex-direction: column !important;
+                width: 100% !important;
+                min-width: 100% !important;
+                max-width: 100% !important;
+                flex: 1 1 100% !important;
                 box-sizing: border-box !important;
                 overflow: hidden !important;
                 border-radius: 0 !important;
                 margin: 0 !important;
             }
-            .chat-full > .chat-contacts {
+            .chat-full:not(.moved) > .chat {
+                display: none !important;
+            }
+            .chat-full.moved > .chat-contacts {
+                display: none !important;
+            }
+            .chat-full.moved > .chat {
                 display: flex !important;
                 flex-direction: column !important;
+                width: 100% !important;
+                min-width: 100% !important;
+                max-width: 100% !important;
+                flex: 1 1 100% !important;
+                box-sizing: border-box !important;
+                overflow: hidden !important;
+                border-radius: 0 !important;
+                margin: 0 !important;
             }
             .chat-full > .chat-contacts .contact-list {
                 overflow-x: hidden !important;
@@ -451,11 +513,7 @@ function getCustomThemeCss(settings) {
                 box-sizing: border-box !important;
                 overflow: hidden !important;
             }
-            .chat-full > .chat-contacts .contact-item .media-user-name {
-                overflow: hidden !important;
-                text-overflow: ellipsis !important;
-                white-space: nowrap !important;
-            }
+            .chat-full > .chat-contacts .contact-item .media-user-name,
             .chat-full > .chat-contacts .contact-item .contact-item-message {
                 overflow: hidden !important;
                 text-overflow: ellipsis !important;
@@ -465,24 +523,51 @@ function getCustomThemeCss(settings) {
                 flex-shrink: 0 !important;
                 white-space: nowrap !important;
             }
-            .chat-full.chat-bookmarks-nonempty .chat-header {
-                padding-left: 38px !important;
+            body.funpay-redesigned .chat-full .chat-header,
+            .fxn-custom-theme-on .chat-full .chat-header,
+            .chat-full .chat-header {
+                padding-left: 48px !important;
+                padding-right: 10px !important;
                 position: relative !important;
-            }
-            .chat-full.chat-bookmarks-nonempty .chat-header .chat-back {
                 display: flex !important;
+                align-items: center !important;
+                box-sizing: border-box !important;
+            }
+            .chat-full .chat-header .chat-back {
+                display: inline-flex !important;
                 align-items: center !important;
                 justify-content: center !important;
                 position: absolute !important;
                 left: 8px !important;
                 top: 50% !important;
                 transform: translateY(-50%) !important;
-                width: 24px !important;
-                height: 24px !important;
-                z-index: 10 !important;
+                width: 32px !important;
+                height: 32px !important;
+                border-radius: 9px !important;
+                background: rgba(255, 255, 255, 0.06) !important;
+                border: 1px solid rgba(255, 255, 255, 0.1) !important;
+                color: #f4f4f5 !important;
+                cursor: pointer !important;
+                z-index: 12 !important;
             }
-            .chat-full.chat-bookmarks-nonempty .chat-header .media-user-name {
+            .chat-full .chat-header .media-user-name,
+            .chat-full .chat-header .chat-header-title {
+                min-width: 0 !important;
+                max-width: calc(100% - 116px) !important;
+                overflow: hidden !important;
+                text-overflow: ellipsis !important;
+                white-space: nowrap !important;
                 margin-left: 0 !important;
+            }
+            .chat-full .chat-header-controls {
+                right: 8px !important;
+                gap: 5px !important;
+            }
+            .chat-full .chat-form {
+                width: 100% !important;
+                max-width: 100% !important;
+                padding: 8px 10px !important;
+                box-sizing: border-box !important;
             }
         }
         .dropdown-menu { background-color: #0f0f0f !important; border-radius: 8px; }
@@ -494,14 +579,20 @@ function getCustomThemeCss(settings) {
         .chat-form button.btn-round,
         .chat-form button.btn-primary,
         .chat-form-btn .btn-chat-send {
-            background: var(--fxn-theme-accent-color, var(--fxn-accent, var(--fp-accent, #ACCENT_COLOR#))) !important;
-            background-color: var(--fxn-theme-accent-color, var(--fxn-accent, var(--fp-accent, #ACCENT_COLOR#))) !important;
-            background-image: none !important;
-            border-color: transparent !important;
-            color: #ffffff !important;
-            border-radius: 100px;
-            border: 0px;
-            box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35) !important;
+            background: linear-gradient(180deg, rgba(255, 255, 255, 0.94) 0%, rgba(232, 238, 247, 0.86) 100%) !important;
+            background-color: rgba(244, 247, 252, 0.92) !important;
+            border: 1px solid rgba(255, 255, 255, 0.52) !important;
+            color: #0f1218 !important;
+            border-radius: 50% !important;
+            box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.95), 0 4px 14px rgba(0, 0, 0, 0.28) !important;
+            transition: transform 0.14s ease, background 0.14s ease, box-shadow 0.14s ease !important;
+        }
+        .chat-form-btn .btn-round i,
+        .chat-form-btn button[type="submit"] i,
+        .chat-form-btn button i,
+        .chat-form-btn button svg {
+            color: #0f1218 !important;
+            fill: currentColor;
         }
         .chat-form-btn .btn-round:hover,
         .chat-form-btn button[type="submit"]:hover,
@@ -510,12 +601,13 @@ function getCustomThemeCss(settings) {
         .chat-form button.btn-round:hover,
         .chat-form button.btn-primary:hover,
         .chat-form-btn .btn-chat-send:hover {
-            background: var(--fxn-theme-accent-color, var(--fxn-accent, var(--fp-accent, #ACCENT_COLOR#))) !important;
-            background-color: var(--fxn-theme-accent-color, var(--fxn-accent, var(--fp-accent, #ACCENT_COLOR#))) !important;
-            background-image: none !important;
-            filter: brightness(1.15) !important;
-            color: #ffffff !important;
-            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45) !important;
+            background: #ffffff !important;
+            background-color: #ffffff !important;
+            border-color: rgba(255, 255, 255, 0.82) !important;
+            filter: none !important;
+            color: #0f1218 !important;
+            transform: translateY(-1px) !important;
+            box-shadow: inset 0 1px 0 #ffffff, 0 6px 18px rgba(0, 0, 0, 0.32) !important;
         }
         .chat-img { border-radius: 8px; }
         .btn-danger { border: 0px !important; border-radius: 8px; }
@@ -570,10 +662,10 @@ function getCustomThemeCss(settings) {
         .contact-item.active:hover, .contact-item.active:focus { background: #6f6dffb5 !important; }
         .contact-item.unread { background: #ff9d00a1 !important; }
         .contact-item.unread, .contact-item.unread .contact-item-message { color: #ffffffd4 !important; }
-        .chat-form, .chat-form form { display: flex !important; align-items: center !important; gap: 8px !important; }
-    .chat-form .chat-form-attach, .chat-form .fxn-ai-toggle-cell, .chat-form .fxn-chat-translate-cell, .chat-form .fxn-tpl-popover-cell, .chat-form .chat-form-btn { display: inline-flex !important; align-items: center !important; justify-content: center !important; gap: 8px !important; margin: 0 !important; padding: 0 !important; }
+        .chat-form, .chat-form form { display: flex !important; align-items: center !important; gap: 6px !important; }
+    .chat-form .chat-form-attach, .chat-form .fxn-ai-toggle-cell, .chat-form .fxn-chat-translate-cell, .chat-form .fxn-tpl-popover-cell, .chat-form .chat-form-btn { display: inline-flex !important; align-items: center !important; justify-content: center !important; gap: 6px !important; margin: 0 !important; padding: 0 !important; }
         .chat-form { border: #8924b100 0px solid !important; }
-        .chat-form-input .form-control, .chat-form-input .hiddendiv { padding: 11px 10px 10px !important; background-color: var(--fxn-theme-container-bg, ${containerBgRgba}) !important; border-radius: 10px; }
+        .chat-form-input .form-control, .chat-form-input .hiddendiv { padding: 10px 12px !important; background-color: rgba(255, 255, 255, 0.055) !important; border: 1px solid rgba(255, 255, 255, 0.14) !important; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.10) !important; border-radius: 14px !important; }
         .badge { display: inline-block; min-width: 20px; padding: 3px 5px 5px; font-size: 12px; font-weight: 500; color: #fff !important; line-height: 12px; vertical-align: middle; white-space: nowrap; text-align: center; background-color: #0b0b0b55 !important; border-radius: 10px; }
         .payment-card, .bg-light-style .payment-card { background: #0009 !important; padding: 20px; border-radius: 10px; margin: 12px 0; }
         .form-control, .bg-light-style .form-control { border: 1px solid rgba(255,255,255,0.15) !important; background-color: #060606 !important; color: #TEXT_COLOR# !important; border-radius: 10px; }
@@ -612,6 +704,54 @@ function getCustomThemeCss(settings) {
         .input-group .form-control:first-child, .input-group-addon:first-child, .input-group-btn:first-child>.btn, .input-group-btn:first-child>.btn-group>.btn, .input-group-btn:first-child>.dropdown-toggle, .input-group-btn:last-child>.btn:not(:last-child):not(.dropdown-toggle), .input-group-btn:last-child>.btn-group:not(:last-child)>.btn { border-radius: 10px 0 0 10px; }
         .btn-default.dropdown-toggle { color: #fff !important; border: 0px !important; background-color: #PRIMARY_COLOR# !important; }
         .btn-default.dropdown-toggle:hover, .btn-default.dropdown-toggle:focus, .btn-default.dropdown-toggle:active, .btn-default.dropdown-toggle:active:hover, .open>.btn-default.dropdown-toggle, .open>.btn-default.dropdown-toggle:hover, .open>.btn-default.dropdown-toggle:focus, .open>.btn-default.dropdown-toggle:active { color: #fff !important; border: 0px !important; background-color: #1a3d6e !important; }
+        .chat-header .chat-header-controls > a,
+        .chat-header .chat-header-controls > button,
+        .chat-header .chat-header-controls .btn,
+        .chat-header .chat-header-controls .btn.btn-gray,
+        .chat-header .chat-header-controls .btn.btn-default,
+        .chat-header .chat-header-controls .btn.btn-default.dropdown-toggle,
+        .chat-header .chat-header-controls .fxn-search-toggle,
+        .chat-header .chat-header-controls .dropdown > button,
+        .chat-header .chat-header-controls .dropdown > .btn,
+        .chat-header .chat-header-controls .notice-button-container > button,
+        .chat-header .chat-header-controls .notice-button-container > .btn,
+        .chat-header .chat-header-controls #fxnMobDetailToggleBtn {
+            width: 32px !important; min-width: 32px !important; max-width: 32px !important;
+            height: 32px !important; min-height: 32px !important; max-height: 32px !important;
+            border-radius: 9px !important;
+            background: rgba(255, 255, 255, 0.08) !important;
+            background-color: rgba(255, 255, 255, 0.08) !important;
+            backdrop-filter: blur(10px) saturate(140%) !important;
+            -webkit-backdrop-filter: blur(10px) saturate(140%) !important;
+            border: 1px solid rgba(255, 255, 255, 0.14) !important;
+            color: #f4f4f5 !important;
+            box-shadow: none !important;
+            padding: 0 !important; margin: 0 !important;
+            display: inline-flex !important; align-items: center !important; justify-content: center !important;
+        }
+        .chat-header .chat-header-controls > a:hover,
+        .chat-header .chat-header-controls > button:hover,
+        .chat-header .chat-header-controls .btn:hover,
+        .chat-header .chat-header-controls .btn.btn-gray:hover,
+        .chat-header .chat-header-controls .btn.btn-default:hover,
+        .chat-header .chat-header-controls .btn.btn-default.dropdown-toggle:hover,
+        .chat-header .chat-header-controls .open > .btn.dropdown-toggle,
+        .chat-header .chat-header-controls .fxn-search-toggle:hover,
+        .chat-header .chat-header-controls .dropdown > button:hover,
+        .chat-header .chat-header-controls .notice-button-container > button:hover,
+        .chat-header .chat-header-controls .notice-button-container > .btn:hover,
+        .chat-header .chat-header-controls #fxnMobDetailToggleBtn:hover {
+            background: rgba(255, 255, 255, 0.16) !important;
+            background-color: rgba(255, 255, 255, 0.16) !important;
+            border-color: rgba(255, 255, 255, 0.26) !important;
+            color: #ffffff !important;
+        }
+        @media (min-width: 992px) {
+            .chat-header .chat-header-controls #fxnMobDetailToggleBtn,
+            #fxnMobDetailToggleBtn {
+                display: none !important;
+            }
+        }
         .form-control[disabled], .form-control[readonly], fieldset[disabled] .form-control { background-color: #484343 !important; }
         .bootstrap-select .dropdown-menu { background-color: #0f0f0f !important; border: 1px solid rgba(255, 255, 255, 0.15) !important; border-radius: 10px !important; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.6) !important; padding: 6px 0 !important; overflow: hidden !important; }
         .bootstrap-select .dropdown-menu>li>a { color: #d0d0d0 !important; padding: 9px 16px !important; transition: background 0.15s, color 0.15s !important; }
@@ -705,6 +845,12 @@ function getCustomThemeCss(settings) {
                 box-shadow: 0 0 8px rgba(255, 255, 255, 0.16);
                 pointer-events: none;
             }
+            #header .dropdown-menu > li::before,
+            #header .dropdown-menu > li + li::before,
+            #header .dropdown-menu .dropdown-menu > li::before {
+                content: none !important;
+                display: none !important;
+            }
         `;
     }
 
@@ -715,15 +861,30 @@ function getCustomThemeCss(settings) {
         const glassBg = hexToRgba(settings.containerBgColor || '#0b0b0b', opVal);
         const safeBlur = Math.min(30, Math.max(2, parseInt(settings.glassmorphismBlur, 10) || 12));
         themedCss += `
-            #header, header, #header.navbar-default, .bg-light-style #header {
+            #header, header, .bg-light-style #header, .bg-light-color #header {
+                background: transparent !important;
+                background-color: transparent !important;
+                backdrop-filter: none !important;
+                -webkit-backdrop-filter: none !important;
+                border: none !important;
+                border-color: transparent !important;
+                box-shadow: none !important;
+            }
+            #header nav.navbar,
+            #header nav.navbar.navbar-default {
+                background: transparent !important;
+                background-color: transparent !important;
+                backdrop-filter: none !important;
+                -webkit-backdrop-filter: none !important;
+                border: 1px solid rgba(255, 255, 255, 0.12) !important;
+            }
+            #header nav.navbar::before,
+            #header nav.navbar.navbar-default::before {
                 background: ${glassBg} !important;
                 background-color: ${glassBg} !important;
-                backdrop-filter: blur(var(--fxn-theme-glass-blur, ${safeBlur}px)) saturate(140%) !important;
-                -webkit-backdrop-filter: blur(var(--fxn-theme-glass-blur, ${safeBlur}px)) saturate(140%) !important;
-                border-bottom: 1px solid rgba(255, 255, 255, 0.08) !important;
+                backdrop-filter: blur(var(--fxn-theme-glass-blur, ${safeBlur}px)) saturate(150%) !important;
+                -webkit-backdrop-filter: blur(var(--fxn-theme-glass-blur, ${safeBlur}px)) saturate(150%) !important;
             }
-            #header .navbar,
-            #header .navbar-default,
             #header .container,
             #header .navbar-header,
             #header .navbar-collapse:not(.in):not(.collapsing) {
@@ -736,6 +897,10 @@ function getCustomThemeCss(settings) {
                 box-shadow: none !important;
             }
             .offer, 
+            .fxn-lot-banner-side-panel,
+            .fxn-offer-pencil-dropdown,
+            .fxn-nav-search-popover,
+            .fxn-nav-activity-menu,
             .tc:not(.offer .tc), 
             .content-with-cd-wide, 
             .content-with-cd-narrow, 
@@ -794,6 +959,12 @@ function getCustomThemeCss(settings) {
             .tc.table-hover a.tc-item:hover {
                 background-color: rgba(255, 255, 255, 0.06) !important;
             }
+            .fxn-order-glass-layer {
+                background: ${glassBg} !important;
+                background-color: ${glassBg} !important;
+                backdrop-filter: blur(var(--fxn-theme-glass-blur, ${safeBlur}px)) saturate(135%) !important;
+                -webkit-backdrop-filter: blur(var(--fxn-theme-glass-blur, ${safeBlur}px)) saturate(135%) !important;
+            }
             .content-with-cd:not(.content-with-cd-wide):not(.content-with-cd-narrow),
             .counter-list,
             .counter-list-wide {
@@ -839,6 +1010,25 @@ function getCustomThemeCss(settings) {
             }
         `;
     }
+
+    // Universal anti-flicker: disable underlying page backdrop-filter while transparent Foxen popup is open
+    themedCss += `
+        html body.fxn-popup-transparent-open > :not(.foxen-popup):not(.fxn-popup):not(#foxen-popup),
+        html body.fxn-popup-transparent-open > :not(.foxen-popup):not(.fxn-popup):not(#foxen-popup) *,
+        html body.fxn-popup-transparent-open > :not(.foxen-popup):not(.fxn-popup):not(#foxen-popup) *::before,
+        html body.fxn-popup-transparent-open > :not(.foxen-popup):not(.fxn-popup):not(#foxen-popup) *::after,
+        html body.fxn-popup-transparent-open #header,
+        html body.fxn-popup-transparent-open #header *,
+        html body.fxn-popup-transparent-open #header *::before,
+        html body.fxn-popup-transparent-open #header *::after,
+        html body.fxn-popup-transparent-open #content,
+        html body.fxn-popup-transparent-open #content *,
+        html body.fxn-popup-transparent-open #content *::before,
+        html body.fxn-popup-transparent-open #content *::after {
+            backdrop-filter: none !important;
+            -webkit-backdrop-filter: none !important;
+        }
+    `;
 
     return themedCss;
 }
@@ -888,6 +1078,7 @@ async function applyCustomTheme() {
     let styleEl = document.getElementById('foxen-custom-theme');
     let overrideStyleEl = document.getElementById(THEME_OVERRIDE_STYLE_ID);
     const flashFixStyle = document.getElementById('foxen-flash-fix');
+    const flashHideStyle = document.getElementById('foxen-flash-hide-style');
 
     // Контур тексту работает независимо от кастомной темы.
     applyFptTextOutline({ ...DEFAULT_THEME, ...foxenTheme, headerPosition: isBottom ? 'bottom' : 'top' });
@@ -925,6 +1116,7 @@ async function applyCustomTheme() {
             .stat-card-label, .detail-label { color: #555 !important; }
         `;
         if (flashFixStyle) flashFixStyle.remove();
+        if (flashHideStyle) flashHideStyle.remove();
         if (typeof fxnApplyThemeVars === 'function') {
             requestAnimationFrame(() => { try { fxnApplyThemeVars(); } catch (_) {} });
             setTimeout(() => { try { fxnApplyThemeVars(); } catch (_) {} }, 120);
@@ -940,7 +1132,7 @@ async function applyCustomTheme() {
     document.documentElement.classList.remove('fxn-custom-theme-off');
 
     const settings = { ...DEFAULT_THEME, ...foxenTheme, headerPosition: isBottom ? 'bottom' : 'top', bgImage };
-    window._foxenThemeSettings = settings;
+    window._foxenThemeSettings = { ...settings, bgImage: null };
 
     const isAnim = isAnimatedBackground(settings.bgImage, !!foxenThemeBgIsAnimated);
     document.documentElement.classList.toggle('fxn-animated-bg', !!isAnim);
@@ -952,10 +1144,21 @@ async function applyCustomTheme() {
         sessionStorage.setItem('foxen_theme_enabled', '1');
         localStorage.setItem('foxen_theme_enabled', '1');
         const cacheSettings = { ...settings };
-        delete cacheSettings.bgImage; // Never store any bgImage in localStorage / sessionStorage
+        delete cacheSettings.bgImage; // Never store any bgImage in foxen_theme_cache
         const cacheStr = JSON.stringify(cacheSettings);
         sessionStorage.setItem('foxen_theme_cache', cacheStr);
         localStorage.setItem('foxen_theme_cache', cacheStr);
+        const cleanBg = (typeof settings.bgImage === 'string') ? settings.bgImage.trim() : '';
+        sessionStorage.setItem('foxen_has_custom_bg', cleanBg ? '1' : '0');
+        localStorage.setItem('foxen_has_custom_bg', cleanBg ? '1' : '0');
+        const canCacheBg = cleanBg && (/^https?:\/\//i.test(cleanBg) || cleanBg.length <= 524288);
+        if (canCacheBg) {
+            try { sessionStorage.setItem('foxen_bg_image_cache', cleanBg); } catch (_) { try { sessionStorage.removeItem('foxen_bg_image_cache'); } catch (__) {} }
+            try { localStorage.setItem('foxen_bg_image_cache', cleanBg); } catch (_) { try { localStorage.removeItem('foxen_bg_image_cache'); } catch (__) {} }
+        } else {
+            try { sessionStorage.removeItem('foxen_bg_image_cache'); } catch (_) {}
+            try { localStorage.removeItem('foxen_bg_image_cache'); } catch (_) {}
+        }
     } catch (_) {}
 
     // Initialize root CSS variables for instantaneous zero-IPC updates
@@ -1011,6 +1214,8 @@ async function applyCustomTheme() {
     if (styleEl.textContent !== themeCss) {
         styleEl.textContent = themeCss;
     }
+    if (flashFixStyle) flashFixStyle.remove();
+    if (flashHideStyle) flashHideStyle.remove();
     try { applyHeaderPosition().catch(() => {}); } catch (_) {}
     // фон становится тёмным не мгновенно - пересчитываем палитру на след. кадрах
     if (typeof fxnApplyThemeVars === 'function') {
@@ -1529,10 +1734,10 @@ function createShareThemeModal() {
                         <div style="font-size:11.5px;color:#94a3b8;">Публикуйте свои темы и устанавливайте работы других продавцов</div>
                     </div>
                 </div>
-                <p style="margin-bottom:0;">Загрузить готовую тему в общий доступ можно в каталоге тем Foxen на сайте <a href="https://web.foxen.site/catalog/themes/" target="_blank" rel="noopener">web.foxen.site/catalog/themes/</a>.</p>
+                <p style="margin-bottom:0;">Загрузить готовую тему в общий доступ можно в каталоге тем Foxen на сайте <a href="https://foxen.cc/catalog/themes/" target="_blank" rel="noopener">foxen.cc/catalog/themes/</a>.</p>
             </div>
             <div class="foxen-share-modal-footer">
-                <a href="https://web.foxen.site/catalog/themes/" target="_blank" rel="noopener" class="btn btn-solid" style="display:inline-flex;align-items:center;gap:8px;text-decoration:none;font-weight:600;font-size:13px;">
+                <a href="https://foxen.cc/catalog/themes/" target="_blank" rel="noopener" class="btn btn-solid" style="display:inline-flex;align-items:center;gap:8px;text-decoration:none;font-weight:600;font-size:13px;">
                     <span class="material-symbols-rounded" style="font-size:18px;">open_in_new</span>
                     <span>Перейти в каталог тем</span>
                 </a>
@@ -1965,8 +2170,7 @@ async function checkIsAnimatedBg(s, ext) {
     }
     try {
         const bgData = await ext.storage.local.get(['foxenThemeBgImage', 'foxenThemeBgIsAnimated']);
-        const hasParticles = !!document.getElementById('fxn-fullpage-particles-canvas');
-        const isAnim = !!bgData.foxenThemeBgIsAnimated || isAnimatedBackground(bgData.foxenThemeBgImage || s.bgImage) || hasParticles || document.documentElement.classList.contains('fxn-animated-bg');
+        const isAnim = !!bgData.foxenThemeBgIsAnimated || isAnimatedBackground(bgData.foxenThemeBgImage || s.bgImage);
         _fptCachedIsAnim = isAnim;
         _fptCachedIsAnimTime = now;
         return isAnim;
@@ -1977,51 +2181,66 @@ async function checkIsAnimatedBg(s, ext) {
 
 // Применяет настройки прозрачности к окну .foxen-popup.
 // Может принять явные значения (из контролов) - иначе читает из storage.
+let _fptMenuTransparencySeq = 0;
+
 async function applyFptMenuTransparency(override) {
+    const seq = ++_fptMenuTransparencySeq;
     const popup = document.querySelector('.foxen-popup');
     if (!popup) return;
+    const windowEl = popup.querySelector('.window');
 
-    let s;
     const ext = typeof browser !== 'undefined' ? browser : chrome;
-    if (override) {
-        s = override;
-    } else {
-        const { foxenTheme = {} } = await ext.storage.local.get('foxenTheme');
-        s = { ...DEFAULT_THEME, ...foxenTheme };
-    }
+    let stored = {};
+    try {
+        stored = await ext.storage.local.get(['foxenTheme', 'foxenPopupTheme', 'foxenGlassBlur']);
+    } catch (_) {}
+    if (seq !== _fptMenuTransparencySeq) return;
+
+    const s = override ? { ...DEFAULT_THEME, ...(stored.foxenTheme || {}), ...override } : { ...DEFAULT_THEME, ...(stored.foxenTheme || {}) };
+    const popupTheme = stored.foxenPopupTheme;
+    const hasExplicitOverride = !!(override && override.__explicit === true && Object.prototype.hasOwnProperty.call(override, 'menuTransparent'));
+    const isTransparent = hasExplicitOverride
+        ? !!override.menuTransparent
+        : (popupTheme === 'transparent'
+            ? true
+            : (popupTheme === 'dark' || popupTheme === 'light'
+                ? false
+                : !!s.menuTransparent));
 
     const isAnim = await checkIsAnimatedBg(s, ext);
+    if (seq !== _fptMenuTransparencySeq) return;
 
     if (isAnim) {
         document.documentElement.classList.add('fxn-animated-bg');
         if (document.body) document.body.classList.add('fxn-animated-bg');
         popup.classList.add('fxn-animated-bg');
     } else {
+        document.documentElement.classList.remove('fxn-animated-bg');
+        if (document.body) document.body.classList.remove('fxn-animated-bg');
         popup.classList.remove('fxn-animated-bg');
     }
 
-    // Управление размытием фона страницы под скримом:
-    // Если включено прозрачное меню или активна анимация, скрим НЕ размываем (предотвращает утечку памяти)
-    const disableScrimBlur = (s.scrimBlurEnabled === false) || !!s.menuTransparent || isAnim;
+    // Скрим не размываем, чтобы не нагружать GPU (размытие остаётся только на самом окне Foxen)
+    const disableScrimBlur = (s.scrimBlurEnabled === false) || isTransparent || isAnim;
     popup.classList.toggle('fxn-no-scrim-blur', disableScrimBlur);
 
-    if (s.menuTransparent) {
-        const alpha = Math.max(0, Math.min(100, parseFloat(s.menuOpacity))) / 100;
+    if (isTransparent) {
+        const alpha = Math.max(0, Math.min(100, parseFloat(s.menuOpacity ?? DEFAULT_THEME.menuOpacity))) / 100;
         const tintC = s.menuTintColor || DEFAULT_THEME.menuTintColor;
         popup.style.setProperty('--fxn-menu-bg', hexToRgba(tintC, alpha));
-        // кнопки боковой панели - на 2% плотнее самого меню (как просил пользователь)
         popup.style.setProperty('--fxn-menu-navbtn', hexToRgba(tintC, Math.min(1, alpha + 0.02)));
-        // активный пункт - заметнее, на 8% плотнее
         popup.style.setProperty('--fxn-menu-navactive', hexToRgba(tintC, Math.min(1, alpha + 0.08)));
         popup.classList.add('fxn-menu-transparent');
+        if (windowEl) {
+            windowEl.classList.add('transparent-theme');
+            windowEl.classList.remove('light-theme');
+        }
+        popup.classList.remove('light-theme');
+        document.body?.classList.toggle('fxn-popup-transparent-open', popup.classList.contains('active'));
 
-        // ЧИТАЕМОСТЬ: при 3% прозрачности на СВЕТЛОМ фоне (белая/выключенная тема)
-        // светлый текст меню сливается. Определяем яркость фона за меню и:
-        //   - на светлом фоне → тёмный текст меню + светлый скрим;
-        //   - на тёмном фоне → светлый текст + тёмный скрим.
         let lightBg = false;
         try {
-            if (popup.querySelector('.window.light-theme') || document.documentElement.classList.contains('fxn-theme-light')) {
+            if (document.documentElement.classList.contains('fxn-theme-light')) {
                 lightBg = true;
             } else if (typeof fxnResolveBg === 'function' && typeof fxnLuma === 'function') {
                 lightBg = fxnLuma(fxnResolveBg()) >= 0.5;
@@ -2031,17 +2250,27 @@ async function applyFptMenuTransparency(override) {
         popup.classList.toggle('fxn-menu-on-dark', !lightBg);
         popup.style.setProperty('--fxn-menu-scrim', lightBg ? 'rgba(245,245,250,0.80)' : 'rgba(15,16,22,0.45)');
 
-        // Безопасный радиус размытия (ограничен 20px для защиты GPU/RAM)
-        const safeBlur = Math.min(20, Math.max(0, parseInt(s.menuBlur, 10) || 0));
-        if (s.menuBlurEnabled && !isAnim && safeBlur > 0) {
+        // Безопасный радиус размытия (ограничен 24px); не сбрасываем блюр из-за анимаций/частиц
+        const rawBlur = s.menuBlur ?? stored.foxenGlassBlur ?? window.__foxenGlassBlur ?? 16;
+        const parsedBlur = parseInt(rawBlur, 10);
+        const safeBlur = Number.isFinite(parsedBlur) ? Math.min(24, Math.max(0, parsedBlur)) : 16;
+        const blurEnabled = s.menuBlurEnabled !== false;
+        if (blurEnabled && safeBlur > 0) {
             popup.style.setProperty('--fxn-menu-blur', `${safeBlur}px`);
+            popup.style.setProperty('--fxn-glass-blur', `${safeBlur}px`);
+            if (windowEl) windowEl.style.setProperty('--fxn-glass-blur', `${safeBlur}px`);
+            document.documentElement.style.setProperty('--fxn-glass-blur', `${safeBlur}px`);
             popup.classList.add('fxn-menu-blur');
         } else {
             popup.classList.remove('fxn-menu-blur');
-            popup.style.removeProperty('--fxn-menu-blur');
+            popup.style.setProperty('--fxn-menu-blur', '0px');
+            popup.style.setProperty('--fxn-glass-blur', '0px');
+            if (windowEl) windowEl.style.setProperty('--fxn-glass-blur', '0px');
         }
-    } else {
+    } else if (hasExplicitOverride || (popupTheme !== 'transparent' && (!windowEl?.classList.contains('transparent-theme') || popupTheme === 'dark' || popupTheme === 'light'))) {
         popup.classList.remove('fxn-menu-transparent', 'fxn-menu-blur', 'fxn-menu-on-light', 'fxn-menu-on-dark');
+        if (windowEl) windowEl.classList.remove('transparent-theme');
+        document.body?.classList.remove('fxn-popup-transparent-open');
         popup.style.removeProperty('--fxn-menu-bg');
         popup.style.removeProperty('--fxn-menu-navbtn');
         popup.style.removeProperty('--fxn-menu-navactive');
@@ -2073,16 +2302,27 @@ async function setupFptMenuTransparency() {
     const blurControlBoxes = [document.getElementById('fxnMenuBlurControls'), document.getElementById('fxnModalMenuBlurControls')].filter(Boolean);
     const outlineGroups = [document.getElementById('fxnTextOutlineGroup'), document.getElementById('fxnModalTextOutlineGroup')].filter(Boolean);
 
-    applyFptMenuTransparency(s);
     syncFptMenuControls();
 
     const saveMenuSettings = async (patch) => {
         try {
             const ext = typeof browser !== 'undefined' ? browser : chrome;
-            const { foxenTheme = {} } = await ext.storage.local.get('foxenTheme');
+            const { foxenTheme = {}, foxenPopupTheme } = await ext.storage.local.get(['foxenTheme', 'foxenPopupTheme']);
             const next = { ...DEFAULT_THEME, ...foxenTheme, ...patch };
+            delete next.__explicit;
             delete next.bgImage;
-            await ext.storage.local.set({ foxenTheme: next });
+            const payload = { foxenTheme: next };
+            if (Object.prototype.hasOwnProperty.call(patch, 'menuTransparent')) {
+                const nextPopupTheme = patch.menuTransparent
+                    ? 'transparent'
+                    : (foxenPopupTheme === 'light' ? 'light' : 'dark');
+                payload.foxenPopupTheme = nextPopupTheme;
+                try {
+                    localStorage.setItem('foxen_popup_theme', nextPopupTheme);
+                    sessionStorage.setItem('foxen_popup_theme', nextPopupTheme);
+                } catch (_) {}
+            }
+            await ext.storage.local.set(payload);
         } catch (_) {}
     };
 
@@ -2174,7 +2414,7 @@ async function setupFptMenuTransparency() {
         blurEls.forEach(el => { el.value = current.menuBlur; });
         blurValEls.forEach(el => { el.textContent = `${Math.round(current.menuBlur)}px`; });
 
-        applyFptMenuTransparency(current);
+        applyFptMenuTransparency({ ...current, __explicit: true });
         if (saveNow) {
             clearTimeout(_menuSaveTimer);
             saveMenuSettings(current);
@@ -2269,8 +2509,14 @@ async function setupFptMenuTransparency() {
 
 // Пере-синхронизирует контролы из storage (вызывается при каждом открытии меню или модалки)
 async function syncFptMenuControls() {
-    const { foxenTheme = {} } = await (typeof browser !== 'undefined' ? browser : chrome).storage.local.get('foxenTheme');
+    const { foxenTheme = {}, foxenPopupTheme } = await (typeof browser !== 'undefined' ? browser : chrome).storage.local.get(['foxenTheme', 'foxenPopupTheme']);
     const s = { ...DEFAULT_THEME, ...foxenTheme };
+    const effectiveTransparent = foxenPopupTheme === 'transparent'
+        ? true
+        : (foxenPopupTheme === 'dark' || foxenPopupTheme === 'light'
+            ? false
+            : !!s.menuTransparent);
+    s.menuTransparent = effectiveTransparent;
 
     // 1. Меню
     const enabledEls = [document.getElementById('fxnMenuTransparentEnabled'), document.getElementById('fxnModalMenuTransparent')].filter(Boolean);
@@ -2484,11 +2730,393 @@ async function setupFptTextOutline() {
     });
 }
 
-// Ensure custom theme, header position and animated-bg safeguards are applied on load
+function initResponsiveNavbar() {
+    if (window.__foxenResponsiveNavbarInit) {
+        if (typeof window.__foxenRefreshNavbarLayout === 'function') {
+            window.__foxenRefreshNavbarLayout();
+        }
+        return;
+    }
+
+    const header = document.getElementById('header');
+    if (!header) {
+        const obs = new MutationObserver(() => {
+            if (document.getElementById('header')) {
+                obs.disconnect();
+                initResponsiveNavbar();
+            }
+        });
+        obs.observe(document.documentElement, { childList: true, subtree: true });
+        return;
+    }
+
+    const nav = header.querySelector('nav.navbar');
+    const navHeader = nav?.querySelector('.navbar-header');
+    const brand = navHeader?.querySelector('.navbar-brand');
+    const navRight = nav?.querySelector('.navbar-nav.navbar-right');
+    if (!nav || !navHeader || !brand) return;
+
+    window.__foxenResponsiveNavbarInit = true;
+
+    const root = document.documentElement;
+    const CLS_SEARCH = 'fxn-nav-compact-search';
+    const CLS_HIDE_FIN = 'fxn-nav-hide-fin-label';
+    const CLS_LINKS = 'fxn-nav-compact-links';
+
+    let searchBtn = document.getElementById('fxnNavSearchBtn');
+    if (!searchBtn) {
+        searchBtn = document.createElement('button');
+        searchBtn.type = 'button';
+        searchBtn.id = 'fxnNavSearchBtn';
+        searchBtn.setAttribute('aria-label', 'Поиск');
+        searchBtn.setAttribute('aria-expanded', 'false');
+        searchBtn.title = 'Поиск по играм и продавцам';
+        searchBtn.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>';
+        brand.insertAdjacentElement('afterend', searchBtn);
+    }
+
+    let searchPopover = document.querySelector('body > .fxn-nav-search-popover') || nav.querySelector('.fxn-nav-search-popover');
+    if (!searchPopover) {
+        searchPopover = document.createElement('div');
+        searchPopover.className = 'fxn-nav-search-popover';
+        searchPopover.setAttribute('role', 'dialog');
+        searchPopover.setAttribute('aria-label', 'Поиск');
+        (document.body || document.documentElement).appendChild(searchPopover);
+    } else if (searchPopover.parentElement !== document.body && document.body) {
+        document.body.appendChild(searchPopover);
+    }
+
+    function positionSearchPopover() {
+        if (!searchPopover || !nav) return;
+        const r = nav.getBoundingClientRect();
+        const vw = window.innerWidth || document.documentElement.clientWidth || 1280;
+        const navW = Math.max(220, Math.round(r.width));
+        const popW = navW <= 560 ? navW : Math.min(520, navW);
+        const isBottom = root.classList.contains('fxn-header-bottom') || (document.body && document.body.classList.contains('fxn-header-bottom'));
+        if (isBottom) {
+            searchPopover.style.top = 'auto';
+            searchPopover.style.bottom = `${Math.max(8, Math.round(window.innerHeight - r.top + 8))}px`;
+        } else {
+            searchPopover.style.bottom = 'auto';
+            searchPopover.style.top = `${Math.max(8, Math.round(r.bottom + 8))}px`;
+        }
+        const centeredLeft = Math.round(r.left + (r.width - popW) / 2);
+        const left = Math.max(10, Math.min(centeredLeft, vw - popW - 10));
+        searchPopover.style.left = `${left}px`;
+        searchPopover.style.width = `${popW}px`;
+    }
+
+    let activityLi = document.getElementById('fxnNavActivityLi');
+    let activityBtn = document.getElementById('fxnNavActivityBtn');
+    let activityBadge = document.getElementById('fxnNavActivityBadge');
+    let activityMenu = activityLi?.querySelector('.fxn-nav-activity-menu') || null;
+
+    let isApplying = false;
+    let rafId = 0;
+
+    function getActivityLinks() {
+        if (!navRight) return [];
+        const selectors = [
+            { sel: 'a.menu-item-orders', fallback: 'Покупки' },
+            { sel: 'a.menu-item-trade', fallback: 'Продажи' },
+            { sel: 'a.menu-item-chat', fallback: 'Сообщения' }
+        ];
+        const items = [];
+        selectors.forEach(({ sel, fallback }) => {
+            const a = navRight.querySelector(sel);
+            if (!a) return;
+            const li = a.closest('li');
+            if (li) li.classList.add('fxn-nav-activity-src');
+            items.push({ a, fallback });
+        });
+        return items;
+    }
+
+    function ensureUserTag() {
+        if (!navRight) return;
+        const userLink = navRight.querySelector('.user-link');
+        const userLi = userLink?.closest('li');
+        if (userLi) userLi.classList.add('fxn-nav-user-li');
+        tagMobileDuplicates(userLi);
+    }
+
+    // FunPay renders the user-menu items (username, settings, language, currency, logout)
+    // both inside the avatar dropdown AND as flat top-level <li> for the mobile menu.
+    // On the desktop pill navbar the flat copies must stay hidden.
+    function tagMobileDuplicates(userLi) {
+        if (!userLi) return;
+        nav.querySelectorAll('.navbar-nav > li').forEach((li) => {
+            if (li === userLi || li.id === 'fxnNavActivityLi' || li.id === 'foxenButtonLi' || li.id === 'foxen-piggy-bank-icon-li') return;
+            const a = li.querySelector(':scope > a');
+            if (!a) return;
+            const cls = a.className || '';
+            const href = a.getAttribute('href') || '';
+            const isDup =
+                /menu-item-(logout|settings|langs|currencies)/.test(cls) ||
+                /account\/logout|\/account\/settings|\/settings/.test(href) ||
+                (/\/users\/\d+/.test(href) && !a.querySelector('.user-link-photo') && !a.classList.contains('user-link')) ||
+                (a.classList.contains('user-link-dropdown') === false && !!a.querySelector('.user-link-name') && !a.querySelector('.user-link-photo'));
+            if (isDup) li.classList.add('fxn-nav-mobile-dup');
+        });
+    }
+
+    function ensureActivityDropdown() {
+        if (!navRight) return;
+        const links = getActivityLinks();
+        if (!links.length) return;
+
+        if (!activityLi) {
+            activityLi = document.createElement('li');
+            activityLi.id = 'fxnNavActivityLi';
+            activityLi.innerHTML = `
+                <button type="button" id="fxnNavActivityBtn" aria-label="Покупки, продажи и сообщения" aria-expanded="false" title="Покупки, продажи, сообщения">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="22 12 16 12 14 15 10 15 8 12 2 12"></polyline><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"></path></svg>
+                    <span id="fxnNavActivityBadge"></span>
+                </button>
+                <div class="fxn-nav-activity-menu" role="menu"></div>
+            `;
+            const balLi = navRight.querySelector('a.menu-item-balance')?.closest('li');
+            if (balLi) {
+                balLi.insertAdjacentElement('beforebegin', activityLi);
+            } else {
+                const userLi = navRight.querySelector('.user-link')?.closest('li');
+                if (userLi) userLi.insertAdjacentElement('beforebegin', activityLi);
+                else navRight.appendChild(activityLi);
+            }
+            activityBtn = activityLi.querySelector('#fxnNavActivityBtn');
+            activityBadge = activityLi.querySelector('#fxnNavActivityBadge');
+            activityMenu = activityLi.querySelector('.fxn-nav-activity-menu');
+
+            activityBtn.addEventListener('click', (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                closeSearchPopover();
+                syncActivityMenu();
+                const open = activityLi.classList.toggle('is-open');
+                activityBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+            });
+        }
+    }
+
+    function syncActivityMenu() {
+        const links = getActivityLinks();
+        if (!activityMenu || !activityBadge) return;
+        let total = 0;
+        const frag = document.createDocumentFragment();
+        links.forEach(({ a, fallback }) => {
+            const clone = a.cloneNode(true);
+            const srcBadge = clone.querySelector('.badge');
+            let badgeText = '';
+            if (srcBadge) {
+                const raw = (srcBadge.textContent || '').trim();
+                const hidden = a.querySelector('.badge')?.classList.contains('hidden');
+                if (raw && !hidden) {
+                    badgeText = raw;
+                    const n = parseInt(raw, 10);
+                    if (Number.isFinite(n) && n > 0) total += n;
+                }
+                srcBadge.remove();
+            }
+            const label = (clone.textContent || '').replace(/\s+/g, ' ').trim() || fallback;
+            const item = document.createElement('a');
+            item.className = 'fxn-nav-act-item';
+            item.href = a.getAttribute('href') || '#';
+            item.setAttribute('role', 'menuitem');
+            const lblSpan = document.createElement('span');
+            lblSpan.textContent = label;
+            item.appendChild(lblSpan);
+            if (badgeText) {
+                const b = document.createElement('span');
+                b.className = 'fxn-nav-act-badge';
+                b.textContent = badgeText;
+                item.appendChild(b);
+            }
+            frag.appendChild(item);
+        });
+        activityMenu.innerHTML = '';
+        activityMenu.appendChild(frag);
+        if (total > 0) {
+            activityBadge.textContent = total > 99 ? '99+' : String(total);
+            activityBadge.classList.add('has-count');
+        } else {
+            activityBadge.textContent = '';
+            activityBadge.classList.remove('has-count');
+        }
+    }
+
+    function closeSearchPopover() {
+        if (searchPopover.classList.contains('is-open')) {
+            searchPopover.classList.remove('is-open');
+            searchBtn.setAttribute('aria-expanded', 'false');
+        }
+    }
+
+    function closeActivityMenu() {
+        if (activityLi && activityLi.classList.contains('is-open')) {
+            activityLi.classList.remove('is-open');
+            activityBtn?.setAttribute('aria-expanded', 'false');
+        }
+    }
+
+    function getSearchForms() {
+        const gameForm = document.querySelector('form.promo-games-filter');
+        const rmtForm = document.getElementById('fp-rmthub-form');
+        return { gameForm, rmtForm };
+    }
+
+    function syncSearchFormsMount(isCompact) {
+        const { gameForm, rmtForm } = getSearchForms();
+        if (isCompact) {
+            if (gameForm && gameForm.parentElement !== searchPopover) {
+                searchPopover.appendChild(gameForm);
+            }
+            if (rmtForm && rmtForm.parentElement !== searchPopover) {
+                searchPopover.appendChild(rmtForm);
+            }
+        } else {
+            closeSearchPopover();
+            if (gameForm && gameForm.parentElement !== navHeader) {
+                searchBtn.insertAdjacentElement('afterend', gameForm);
+            }
+            if (rmtForm && rmtForm.parentElement !== navHeader) {
+                const anchor = gameForm || searchBtn;
+                anchor.insertAdjacentElement('afterend', rmtForm);
+            }
+        }
+    }
+
+    function applyTier(tier) {
+        root.classList.toggle(CLS_SEARCH, tier >= 1);
+        root.classList.toggle(CLS_HIDE_FIN, tier >= 2);
+        root.classList.toggle(CLS_LINKS, tier >= 3);
+        syncSearchFormsMount(tier >= 1);
+    }
+
+    function evaluateNavbarLayout() {
+        if (isApplying) return;
+        isApplying = true;
+        try {
+            ensureUserTag();
+            ensureActivityDropdown();
+            syncActivityMenu();
+
+            const w = window.innerWidth || document.documentElement.clientWidth || 1280;
+            if (w < 768) {
+                root.classList.add(CLS_SEARCH);
+                root.classList.remove(CLS_HIDE_FIN, CLS_LINKS);
+                syncSearchFormsMount(true);
+                return;
+            }
+
+            let tier = 0;
+            if (w < 980) tier = 3;
+            else if (w < 1120) tier = 2;
+            else if (w < 1300) tier = 1;
+
+            applyTier(tier);
+
+            // Dynamic overflow guard: escalate tier until navbar fits strictly on one row
+            const cf = nav.querySelector('.container-fluid');
+            if (cf) {
+                while (tier < 3 && cf.scrollWidth > cf.clientWidth + 2) {
+                    tier += 1;
+                    applyTier(tier);
+                }
+            }
+        } finally {
+            isApplying = false;
+        }
+    }
+
+    let navEvalTimer = null;
+    function scheduleEvaluate() {
+        if (navEvalTimer) return;
+        navEvalTimer = setTimeout(() => {
+            navEvalTimer = null;
+            if (rafId) return;
+            rafId = requestAnimationFrame(() => {
+                rafId = 0;
+                evaluateNavbarLayout();
+            });
+        }, 100);
+    }
+
+    searchBtn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        closeActivityMenu();
+        const open = searchPopover.classList.toggle('is-open');
+        searchBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+        if (open) {
+            positionSearchPopover();
+            const firstInput = searchPopover.querySelector('input');
+            if (firstInput) setTimeout(() => firstInput.focus(), 30);
+        }
+    });
+
+    window.addEventListener('scroll', () => {
+        if (searchPopover.classList.contains('is-open')) {
+            positionSearchPopover();
+        }
+    }, { passive: true });
+
+    document.addEventListener('click', (e) => {
+        const target = e.target;
+        if (!target) return;
+        if (searchPopover.classList.contains('is-open')) {
+            const insideSearch = searchPopover.contains(target)
+                || searchBtn.contains(target)
+                || !!target.closest?.('#fp-rmthub-drop');
+            if (!insideSearch) closeSearchPopover();
+        }
+        if (activityLi && activityLi.classList.contains('is-open')) {
+            if (!activityLi.contains(target)) closeActivityMenu();
+        }
+    });
+
+    document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') {
+            closeSearchPopover();
+            closeActivityMenu();
+        }
+    });
+
+    window.addEventListener('resize', () => {
+        if (searchPopover.classList.contains('is-open')) positionSearchPopover();
+        scheduleEvaluate();
+    }, { passive: true });
+    if (typeof ResizeObserver === 'function') {
+        const ro = new ResizeObserver(scheduleEvaluate);
+        ro.observe(document.documentElement);
+    }
+
+    const mo = new MutationObserver((mutations) => {
+        if (isApplying) return;
+        for (const m of mutations) {
+            if (m.target && (m.target.id === 'fxnNavActivityMenu' || m.target.classList?.contains('fxn-nav-activity-menu') || m.target.id === 'fxnNavActivityBadge')) {
+                continue;
+            }
+            scheduleEvaluate();
+            break;
+        }
+    });
+    mo.observe(header, { childList: true, subtree: true });
+
+    window.__foxenRefreshNavbarLayout = evaluateNavbarLayout;
+    evaluateNavbarLayout();
+}
+
+// Ensure custom theme, header position, responsive pill navbar and animated-bg safeguards are applied on load
 window.applyCustomTheme = applyCustomTheme;
 window.applyHeaderPosition = applyHeaderPosition;
+window.initResponsiveNavbar = initResponsiveNavbar;
 applyCustomTheme().catch(() => {});
 applyHeaderPosition().catch(() => {});
+if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', () => initResponsiveNavbar(), { once: true });
+} else {
+    initResponsiveNavbar();
+}
 
 // Real-time synchronization across all tabs on theme changes
 if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.onChanged) {

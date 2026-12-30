@@ -2,9 +2,11 @@
 // Architecture: Upstash Redis (Source of Truth) + Cloudflare Worker & KV (Fast Cache)
 // Identification: Solely by FunPay ID (funpay_id / fp_user_id)
 
-window.FOXEN_API_BASE = (typeof window !== 'undefined' && window.FOXEN_API_BASE) || 'https://api.foxen.site';
+window.FOXEN_API_BASE = (typeof window !== 'undefined' && window.FOXEN_API_BASE) || 'https://api.foxen.cc';
 
-const FXN_CACHE_TTL_MS = 15 * 60 * 1000; // 15 минут TTL для локального кэша в браузере
+const FXN_CACHE_TTL_MS = 6 * 60 * 60 * 1000; // 6 часов TTL для локального кэша в браузере
+const FXN_FORCE_COOLDOWN_MS = 15 * 1000; // 15 секунд анти-спам кулдаун на ручное обновление
+const _fxnForceRefreshTs = new Map();
 
 /**
  * Проверка принадлежности к администрации Foxen
@@ -39,6 +41,7 @@ async function isFoxenPremiumUser(profileData = null) {
             if (isFoxenAdmin(p)) return true;
 
             const sub = p.subscription || {};
+            if (sub.is_active === false) return false;
             const isLifetime = Boolean(
                 p.SUBSCRIPTION === 'lifetime' || 
                 p.subscription_tier === 'lifetime' ||
@@ -78,19 +81,50 @@ async function isFoxenPremiumUser(profileData = null) {
 
 /**
  * Проверка статуса Premium через Cloudflare Worker (/api/check-premium)
- * Источник правды: Upstash Redis + Cloudflare KV (sub_cache:<funpay_id>)
+ * Источник правды: Upstash Redis (premium:list) + Edge Cache
  * @param {string|number} funpayId Числовой ID FunPay
  * @param {string} [username] Имя пользователя на FunPay
+ * @param {Object} [options] { fresh?: boolean, bypassLocalCache?: boolean }
  * @returns {Promise<Object>} Нормализованный объект профиля/подписки
  */
-async function fxnCheckPremium(funpayId, username = '') {
+async function fxnCheckPremium(funpayId, username = '', options = {}) {
     if (!funpayId) return null;
     const cleanId = String(funpayId).replace('#', '').trim();
+    const { fresh = false, bypassLocalCache = false } = options || {};
 
     try {
-        const url = `${window.FOXEN_API_BASE}/api/check-premium?funpay_id=${encodeURIComponent(cleanId)}`;
+        if (fresh) {
+            const lastForce = _fxnForceRefreshTs.get(cleanId) || 0;
+            if (Date.now() - lastForce < FXN_FORCE_COOLDOWN_MS) {
+                const cached = await fxnGetCachedProfile({ ignoreTTL: true });
+                if (cached && String(cached.FP_USER_ID || cached.funpay_id || '') === cleanId) {
+                    return cached;
+                }
+            }
+            _fxnForceRefreshTs.set(cleanId, Date.now());
+        } else if (!bypassLocalCache) {
+            const storage = (typeof browser !== 'undefined' ? browser : chrome).storage?.local;
+            if (storage) {
+                const res = await storage.get(['foxenUserProfileCache']);
+                const entry = res?.foxenUserProfileCache;
+                if (
+                    entry &&
+                    entry.data &&
+                    String(entry.data.FP_USER_ID || entry.data.funpay_id || '') === cleanId &&
+                    entry.ts &&
+                    (Date.now() - entry.ts < FXN_CACHE_TTL_MS)
+                ) {
+                    const exp = entry.data.subscription?.expires_at || entry.data.expires_at;
+                    const isExpired = exp && (new Date(exp).getTime() <= Date.now());
+                    if (!isExpired) return entry.data;
+                }
+            }
+        }
+
+        const url = `${window.FOXEN_API_BASE}/api/check-premium?funpay_id=${encodeURIComponent(cleanId)}${fresh ? '&fresh=1' : ''}`;
         const res = await fetch(url, {
             credentials: 'omit',
+            cache: fresh ? 'no-store' : 'default',
             headers: { 'Accept': 'application/json' }
         });
 
@@ -129,6 +163,39 @@ async function fxnCheckPremium(funpayId, username = '') {
     }
 
     return null;
+}
+
+/**
+ * Проверить реальное наличие и доступность лицензионного ключа (READ-ONLY, без активации)
+ * @param {string} key Лицензионный ключ (FXN-M01-..., FXN-M03-..., FXN-LIFE-...)
+ * @param {string|number} [funpayId] Необязательный FunPay ID для проверки повторного использования
+ * @returns {Promise<Object>}
+ */
+async function fxnCheckLicenseKey(key, funpayId = '') {
+    const cleanKey = typeof key === 'string' ? key.trim().toUpperCase() : '';
+    if (!cleanKey) {
+        return { ok: false, valid: false, reason: 'EMPTY_KEY' };
+    }
+    const cleanId = funpayId ? String(funpayId).replace(/^#/, '').replace(/^FX-/i, '').trim() : '';
+    const payload = cleanId ? { key: cleanKey, funpay_id: cleanId } : { key: cleanKey };
+
+    try {
+        const res = await fetch(`${window.FOXEN_API_BASE}/api/check-key`, {
+            method: 'POST',
+            credentials: 'omit',
+            cache: 'no-store',
+            headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+            body: JSON.stringify(payload)
+        });
+        const json = await res.json().catch(() => null);
+        if (!res.ok || !json || typeof json !== 'object') {
+            return { ok: false, valid: false, reason: 'HTTP_ERROR', status: res.status };
+        }
+        return json;
+    } catch (e) {
+        console.warn('[Foxen] Failed to verify license key via worker:', e);
+        return { ok: false, valid: false, reason: 'NETWORK_ERROR' };
+    }
 }
 
 /**
@@ -194,9 +261,44 @@ async function fxnRedeemLicenseKey(key, funpayId, username = '') {
         };
 
         await fxnSaveCachedProfile(updatedProfile);
+        if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+            window.dispatchEvent(new CustomEvent('foxen:premium-updated', { detail: updatedProfile }));
+        }
     }
 
     return json;
+}
+
+/**
+ * Пакетная проверка статуса Premium для списка FunPay ID (1 команда HMGET на сервере)
+ * @param {Array<string|number>} funpayIds
+ * @returns {Promise<Object>} Карта { [funpayId]: { is_active, is_lifetime, expires_at, plan, username } }
+ */
+async function fxnCheckPremiumBatch(funpayIds = []) {
+    const cleanIds = Array.from(
+        new Set(
+            (Array.isArray(funpayIds) ? funpayIds : [])
+                .map((id) => String(id ?? '').replace('#', '').trim())
+                .filter((id) => /^\d+$/.test(id))
+        )
+    ).slice(0, 100);
+    if (cleanIds.length === 0) return {};
+
+    try {
+        const res = await fetch(`${window.FOXEN_API_BASE}/api/check-premium/batch`, {
+            method: 'POST',
+            credentials: 'omit',
+            headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+            body: JSON.stringify({ funpay_ids: cleanIds })
+        });
+        if (res.ok) {
+            const json = await res.json();
+            if (json && json.ok && json.results) return json.results;
+        }
+    } catch (e) {
+        console.warn('[Foxen] Failed batch premium check:', e);
+    }
+    return {};
 }
 
 /**
@@ -318,7 +420,7 @@ async function fxnGetCachedProfile(options = {}) {
             if (!isExpired) return cacheEntry.data;
             const ident = cacheEntry.data.FP_USER_ID || cacheEntry.data.funpay_id || cacheEntry.data.FP_USER;
             if (ident && typeof fxnCheckPremium === 'function') {
-                fxnCheckPremium(ident).catch(() => {});
+                fxnCheckPremium(ident, '', { bypassLocalCache: true }).catch(() => {});
             }
             return cacheEntry.data;
         }
@@ -331,12 +433,14 @@ async function fxnGetCachedProfile(options = {}) {
 
 // Экспорт глобально для всех модулей и страниц расширения Foxen
 if (typeof window !== 'undefined') {
-    window.FOXEN_API_BASE = window.FOXEN_API_BASE || 'https://api.foxen.site';
+    window.FOXEN_API_BASE = window.FOXEN_API_BASE || 'https://api.foxen.cc';
     window.isFoxenAdmin = isFoxenAdmin;
     window.isFoxenPremiumUser = isFoxenPremiumUser;
     window.fxnGetCachedProfile = fxnGetCachedProfile;
     window.fxnSaveCachedProfile = fxnSaveCachedProfile;
     window.fxnCheckPremium = fxnCheckPremium;
+    window.fxnCheckPremiumBatch = fxnCheckPremiumBatch;
+    window.fxnCheckLicenseKey = fxnCheckLicenseKey;
     window.fxnRedeemLicenseKey = fxnRedeemLicenseKey;
     window.fxnFetchProfileByFpUser = fxnFetchProfileByFpUser;
 

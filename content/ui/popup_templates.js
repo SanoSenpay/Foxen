@@ -912,7 +912,7 @@ function getMainPopupHTML() {
                             Расширение Foxen создаётся и развивается <strong>одним человеком</strong> (<a href="https://github.com/SanoSenpay" target="_blank" style="color:#ffffff;text-decoration:underline;">SanoSenpai</a>) — без сторонних инвесторов и без навязчивой рекламы. Приобретая <strong>Foxen Premium</strong>, вы напрямую помогаете мне оплачивать серверы Cloudflare Workers, инфраструктуру базы данных и токены ИИ, получая доступ к расширенным функциям.
                         </p>
                         <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;width:100%;">
-                            <a href="https://web.foxen.site/" target="_blank" class="btn" style="background:#ffffff;color:#0a0a0a;border:1px solid #ffffff;justify-content:center;padding:9px 16px;font-weight:600;text-align:center;width:100%;box-sizing:border-box;">
+                            <a href="https://foxen.cc/premium" target="_blank" rel="noopener noreferrer" class="btn" style="background:#ffffff;color:#0a0a0a;border:1px solid #ffffff;justify-content:center;padding:9px 16px;font-weight:600;text-align:center;width:100%;box-sizing:border-box;">
                                 <span class="material-symbols-rounded" style="font-size:18px;margin-right:6px;color:#0a0a0a;">crown</span>Купить Foxen Premium
                             </a>
                             <a href="https://t.me/FoxenFF" target="_blank" class="btn btn-default" style="background:rgba(255,255,255,0.04);color:#ffffff;border:1px solid rgba(255,255,255,0.12);justify-content:center;padding:9px 16px;font-weight:500;text-align:center;width:100%;box-sizing:border-box;">

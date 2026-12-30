@@ -8,7 +8,17 @@
     'use strict';
 
     const SYM = { RUB: '₽', USD: '$', EUR: '€' };
-    const RATES = { RUB: 0.011, USD: 1, EUR: 1.08 }; // грубо к USD, для сортировки по «дороговизне»
+    function _ddCur() { return (typeof window !== 'undefined' && window.FoxenCurrency) ? window.FoxenCurrency : null; }
+    function _ddDisplayCur() { const c = _ddCur(); return c ? c.getDisplayCurrency() : 'ORIG'; }
+    function _ddConvert(amount, fromCur, toCur) {
+        const c = _ddCur();
+        if (c) return c.convert(amount, fromCur, toCur);
+        const toRub = { RUB: 1, USD: 85, EUR: 92 };
+        const f = String(fromCur || 'RUB').toUpperCase();
+        const t = String(toCur || 'RUB').toUpperCase();
+        if (f === t) return Number(amount) || 0;
+        return ((Number(amount) || 0) * (toRub[f] || 1)) / (toRub[t] || 1);
+    }
 
     function esc(s) {
         return String(s == null ? '' : s).replace(/[&<>"']/g, c => (
@@ -64,15 +74,25 @@
     }
 
     function money(n, cur) {
+        const c = _ddCur();
+        if (c) return c.format(n, cur || 'RUB', { compact: true });
         return `${Math.round(n).toLocaleString('ru-RU')} ${SYM[cur] || cur || ''}`;
     }
 
-    // Сумма по валютам -> строка «1 234 ₽ · 56 $»
+    // Сумма по валютам -> строка «1 234 ₽ · 56 $» (или пересчитанная в выбранную валюту)
     function sumByCurrency(list, onlyValid) {
         const acc = {};
         for (const o of list) {
             if (onlyValid && !(o.orderStatus === 'closed' || o.orderStatus === 'paid')) continue;
             acc[o.currency] = (acc[o.currency] || 0) + (o.price || 0);
+        }
+        const displayCur = _ddDisplayCur();
+        const c = _ddCur();
+        if (displayCur !== 'ORIG' && c) {
+            const total = c.sumToCurrency(acc, displayCur);
+            const orig = c.formatBreakdown(acc);
+            const main = c.format(total, displayCur, { compact: true });
+            return (orig && c.hasForeignCurrency(acc, displayCur)) ? `${main} (${orig})` : main;
         }
         const parts = Object.entries(acc).filter(([, v]) => v > 0)
             .map(([c, v]) => money(v, c));
@@ -83,13 +103,25 @@
         const st = { closed: 'Закрыт', paid: 'Оплачен', refunded: 'Возврат' }[o.orderStatus] || o.orderStatus || '';
         const d = o.orderDate ? new Date(o.orderDate) : null;
         const dateStr = d ? d.toLocaleDateString('ru-RU') + ' ' + d.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' }) : '';
-        const price = o.price != null ? money(o.price, o.currency) : '';
+        const displayCur = _ddDisplayCur();
+        const c = _ddCur();
+        let price = '';
+        let priceTitle = '';
+        if (o.price != null) {
+            const orig = money(o.price, o.currency);
+            if (displayCur !== 'ORIG' && c && c.normalize(o.currency) !== displayCur) {
+                price = c.format(c.convert(o.price, o.currency, displayCur), displayCur, { compact: true });
+                priceTitle = ` title="Оригинал: ${esc(orig)}"`;
+            } else {
+                price = orig;
+            }
+        }
         const link = o.orderId ? `https://funpay.com/orders/${o.orderId}/` : null;
         const party = esc(o.buyerUsername || '-'); // на покупках это продавец
         const inner = `
             <div class="fxn-dd-row-top">
                 <span class="fxn-dd-row-title">${esc(o.description || o.subcategoryName || 'Заказ')}</span>
-                ${price ? `<span class="fxn-dd-row-price">${esc(price)}</span>` : ''}
+                ${price ? `<span class="fxn-dd-row-price"${priceTitle}>${esc(price)}</span>` : ''}
             </div>
             <div class="fxn-dd-row-meta">
                 <span>${party}</span>
@@ -108,8 +140,8 @@
         css.id = 'fxn-dd-styles';
         css.textContent = `
         .fxn-dd-overlay{position:fixed;inset:0;z-index:2147483600;display:flex;align-items:center;
-            justify-content:center;background:var(--fxn-scrim-bg, rgba(8,9,14,0.65));backdrop-filter:blur(var(--fxn-scrim-blur, 10px));
-            -webkit-backdrop-filter:blur(var(--fxn-scrim-blur, 10px));animation:fxnDdFade .15s ease;}
+            justify-content:center;background:var(--fxn-scrim-bg, rgba(8,9,14,0.65));backdrop-filter:none;
+            -webkit-backdrop-filter:none;animation:fxnDdFade .15s ease;}
         @keyframes fxnDdFade{from{opacity:0}to{opacity:1}}
         .fxn-dd-modal{width:min(680px,94vw);max-height:86vh;display:flex;flex-direction:column;
             background:var(--fxn-content-color,#141414);color:var(--fxn-text-main,#f4f4f3);
@@ -163,7 +195,7 @@
                 (o.subcategoryName || '').toLowerCase().includes(q)
             );
         }
-        const valUSD = o => (o.price || 0) * (RATES[o.currency] || 0);
+        const valUSD = o => _ddConvert(o.price || 0, o.currency, 'USD');
         if (sortMode === 'price-desc') arr.sort((a, b) => valUSD(b) - valUSD(a));
         else if (sortMode === 'price-asc') arr.sort((a, b) => valUSD(a) - valUSD(b));
         else if (sortMode === 'date-asc') arr.sort((a, b) => (a.orderDate || 0) - (b.orderDate || 0));

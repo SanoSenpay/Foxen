@@ -204,7 +204,11 @@ function initReviewRequestButtons() {
     };
 
     addButtons();
-    const obs = new MutationObserver(addButtons);
+    let deb = null;
+    const obs = new MutationObserver(() => {
+        if (deb) return;
+        deb = setTimeout(() => { deb = null; addButtons(); }, 250);
+    });
     obs.observe(document.getElementById('content') || document.body, { childList: true, subtree: true });
 }
 

@@ -124,7 +124,7 @@ async function tgSyncBotInfo(token) {
     if (!token) return false;
     try {
         const version = await getLatestAmoVersion();
-        const shortDesc = `🦊 Создано с помощью расширения Foxen\n🌐 Website: https://web.foxen.site`;
+        const shortDesc = `🦊 Создано с помощью расширения Foxen\n🌐 Website: https://foxen.cc`;
         const fullDesc = `Foxen • v${version}\n` +
             `• Минимальное управление\n` +
             `• Уведомления из FunPay\n` +
@@ -132,7 +132,7 @@ async function tgSyncBotInfo(token) {
             `• Просмотр статистики аккаунта\n` +
             `• Поднятие активных лотов по одному клику\n` +
             `• Другие удобные функции...\n` +
-            `https://web.foxen.site/`;
+            `https://foxen.cc/`;
 
         const { foxenLastSyncedBotInfo } = await (typeof browser !== 'undefined' ? browser : chrome).storage.local.get('foxenLastSyncedBotInfo');
         if (foxenLastSyncedBotInfo === `${token}:${version}`) {

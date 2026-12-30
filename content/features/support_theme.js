@@ -96,22 +96,38 @@
 
         return `
         /* ── Фон пользователя ── */
-        html, body {
-            background: transparent !important;
+        html {
+            background-color: #0b0b0b !important;
             color-scheme: dark !important;
+            min-height: 100% !important;
+            height: auto !important;
+        }
+        body {
+            background: transparent !important;
+            background-color: transparent !important;
+            min-height: 100% !important;
+            min-height: 100dvh !important;
+            height: auto !important;
         }
         body::before {
-            content: '';
-            position: fixed;
-            inset: 0;
-            width: 100vw;
-            height: 100vh;
-            background: ${bgImageUrl} no-repeat center center;
-            background-size: cover;
+            content: '' !important;
+            position: fixed !important;
+            top: 0 !important;
+            right: 0 !important;
+            bottom: 0 !important;
+            left: 0 !important;
+            inset: 0 !important;
+            width: auto !important;
+            height: auto !important;
+            background-color: #0b0b0b !important;
+            background-image: ${bgImageUrl} !important;
+            background-repeat: no-repeat !important;
+            background-position: center center !important;
+            background-size: cover !important;
             filter: blur(${s.bgBlur || 0}px) brightness(${s.bgBrightness !== undefined ? s.bgBrightness : 100}%);
-            z-index: -1;
+            z-index: -1 !important;
             transform: translateZ(0);
-            pointer-events: none;
+            pointer-events: none !important;
         }
 
         /* ── Переменные Bootstrap 5 ── */

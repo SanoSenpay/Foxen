@@ -453,11 +453,12 @@ function createTemplateButton(config) {
         class: isSidebar ? 'sidebar-template-btn' : (config.isCustom ? 'custom-chat-template-btn' : 'chat-template-btn')
     });
 
-    btn.style.setProperty('--btn-color', config.color);
+    btn.style.setProperty('--btn-color', config.color || '#94a3b8');
     if (isSidebar) {
-        btn.style.setProperty('--template-color', config.color);
+        btn.style.setProperty('--template-color', config.color || '#94a3b8');
     } else {
-        btn.style.backgroundColor = config.color;
+        const dotEl = createElement('span', { class: 'fxn-btn-dot', 'aria-hidden': 'true' });
+        btn.appendChild(dotEl);
     }
 
     const labelEl = createElement('span', { class: 'fxn-btn-label' });
@@ -485,6 +486,7 @@ function createTemplateButton(config) {
         let tip = null;
         const show = () => {
             if (tip) return;
+            const isLight = document.documentElement.classList.contains('fxn-custom-theme-off');
             tip = document.createElement('div');
             tip.className = 'foxen-template-preview fxn-preview-fixed';
             tip.textContent = cleanText;
@@ -493,11 +495,19 @@ function createTemplateButton(config) {
                 'z-index:2147483647', 'box-sizing:border-box',
                 'display:block', 'width:max-content', 'max-width:300px',
                 'height:auto', 'max-height:none', 'min-height:0',
-                'padding:10px 12px', 'border:1px solid #2a2d44', 'border-radius:8px',
-                'background:#0c0c10', 'color:#fff',
+                'padding:10px 13px',
+                isLight ? 'border:1px solid rgba(15,23,42,0.12)' : 'border:1px solid rgba(255,255,255,0.16)',
+                'border-radius:12px',
+                isLight ? 'background:rgba(255,255,255,0.88)' : 'background:rgba(16,20,28,0.84)',
+                'backdrop-filter:blur(18px) saturate(160%)',
+                '-webkit-backdrop-filter:blur(18px) saturate(160%)',
+                isLight ? 'color:#0f172a' : 'color:rgba(241,245,249,0.96)',
                 'font-size:12.5px', 'line-height:1.45', 'text-align:left',
                 'white-space:pre-wrap', 'word-break:break-word', 'overflow:visible',
-                'box-shadow:0 10px 30px rgba(0,0,0,.5)', 'pointer-events:none !important',
+                isLight
+                    ? 'box-shadow:inset 0 1px 0 rgba(255,255,255,0.95),0 10px 28px rgba(15,23,42,0.14)'
+                    : 'box-shadow:inset 0 1px 0 rgba(255,255,255,0.18),0 12px 32px rgba(0,0,0,0.42)',
+                'pointer-events:none !important',
                 'opacity:0', 'transition:opacity .12s ease'
             ].join(';') + ';';
             document.documentElement.appendChild(tip);
@@ -589,11 +599,21 @@ async function addChatTemplateButtons() {
         document.querySelector('.chat-not-selected') ||
         document.querySelector('.chat-empty-message') ||
         !document.querySelector('.chat-header, .chat-full-header, .chat-message-list')) {
-        document.querySelectorAll('.chat-buttons-container, .foxen-template-sidebar').forEach(el => el.remove());
+        document.querySelectorAll('.chat-buttons-container, .foxen-template-sidebar').forEach(el => {
+        if (el._fxnDockObserver) {
+            try { el._fxnDockObserver.disconnect(); } catch (_) {}
+        }
+        el.remove();
+    });
         return;
     }
 
-    document.querySelectorAll('.chat-buttons-container, .foxen-template-sidebar').forEach(el => el.remove());
+    document.querySelectorAll('.chat-buttons-container, .foxen-template-sidebar').forEach(el => {
+        if (el._fxnDockObserver) {
+            try { el._fxnDockObserver.disconnect(); } catch (_) {}
+        }
+        el.remove();
+    });
     // Remove any orphaned fixed preview tooltips left over from a previous render.
     document.querySelectorAll('.foxen-template-preview.fxn-preview-fixed').forEach(el => el.remove());
     // Clean up any popover trigger/panel/cell from a previous render or position.
@@ -680,14 +700,16 @@ async function addChatTemplateButtons() {
 
                 try {
                     const storage = (typeof browser !== 'undefined' ? browser : chrome).storage.local;
-                    storage.get(['foxenTemplateSettings'], (res) => {
-                        const cur = res?.foxenTemplateSettings || {};
-                        cur.sendTemplatesImmediately = nextVal;
-                        storage.set({
-                            foxenTemplateSettings: cur,
-                            sendTemplatesImmediately: nextVal
-                        });
-                    });
+                    Promise.resolve(storage.get(['foxenTemplateSettings']))
+                        .then((res) => {
+                            const cur = res?.foxenTemplateSettings || {};
+                            cur.sendTemplatesImmediately = nextVal;
+                            Promise.resolve(storage.set({
+                                foxenTemplateSettings: cur,
+                                sendTemplatesImmediately: nextVal
+                            })).catch(() => {});
+                        })
+                        .catch(() => {});
                 } catch (_) {}
 
                 // Sync main settings popup toggle if open
@@ -704,59 +726,184 @@ async function addChatTemplateButtons() {
         }
 
         // Apply sidebar visibility settings
-        (typeof browser !== 'undefined' ? browser : chrome).storage?.local?.get(['foxenChatSidebarSettings'], (res) => {
-            const sbCfg = res?.foxenChatSidebarSettings || {};
-            const isHidden = sbCfg.showTemplates === false;
-            card.classList.toggle('fxn-hidden', isHidden);
-            if (isHidden) {
-                card.style.setProperty('display', 'none', 'important');
-            } else {
-                card.style.removeProperty('display');
+        try {
+            const sbStorage = (typeof browser !== 'undefined' ? browser : chrome).storage?.local;
+            if (sbStorage) {
+                Promise.resolve(sbStorage.get(['foxenChatSidebarSettings']))
+                    .then((res) => {
+                        const sbCfg = res?.foxenChatSidebarSettings || {};
+                        const isHidden = sbCfg.showTemplates === false;
+                        card.classList.toggle('fxn-hidden', isHidden);
+                        if (isHidden) {
+                            card.style.setProperty('display', 'none', 'important');
+                        } else {
+                            card.style.removeProperty('display');
+                        }
+                    })
+                    .catch(() => {});
             }
-        });
+        } catch (_) {}
 
         document.querySelectorAll('.chat-buttons-container').forEach(el => el.remove());
         return;
     }
 
-    buttonsContainer = createElement('div', { class: 'chat-buttons-container' });
+    buttonsContainer = createElement('div', { class: 'chat-buttons-container fxn-tpl-dock' });
     applyTemplateDisplayAttrs(buttonsContainer);
+
+    const prevBtn = createElement('button', {
+        type: 'button',
+        class: 'fxn-tpl-nav fxn-tpl-nav-prev is-hidden',
+        'aria-label': 'Прокрутить влево',
+        title: 'Прокрутить влево'
+    });
+    prevBtn.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6"/></svg>';
+
+    const rail = createElement('div', { class: 'fxn-tpl-rail' });
+
+    const nextBtn = createElement('button', {
+        type: 'button',
+        class: 'fxn-tpl-nav fxn-tpl-nav-next is-hidden',
+        'aria-label': 'Прокрутить вправо',
+        title: 'Прокрутить вправо'
+    });
+    nextBtn.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>';
+
+    const actions = createElement('div', { class: 'fxn-tpl-dock-actions' });
+
+    const instantBtn = createElement('button', {
+        type: 'button',
+        class: 'fxn-tpl-dock-btn fxn-tpl-instant-btn',
+        'aria-label': 'Мгновенная отправка шаблонов'
+    });
+    instantBtn.innerHTML = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>';
+
+    const syncDockInstantUI = (isOn) => {
+        instantBtn.classList.toggle('is-active', isOn);
+        instantBtn.setAttribute('aria-pressed', isOn ? 'true' : 'false');
+        instantBtn.title = isOn
+            ? 'Мгновенная отправка: ВКЛ (клик — только вставка)'
+            : 'Мгновенная отправка: ВЫКЛ (клик — отправлять сразу)';
+    };
+    syncDockInstantUI(templateSettings.sendTemplatesImmediately !== false);
+
+    instantBtn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const nextVal = !(templateSettings.sendTemplatesImmediately !== false);
+        templateSettings.sendTemplatesImmediately = nextVal;
+        syncDockInstantUI(nextVal);
+        try {
+            const storage = (typeof browser !== 'undefined' ? browser : chrome).storage.local;
+            Promise.resolve(storage.get(['foxenTemplateSettings']))
+                .then((res) => {
+                    const cur = res?.foxenTemplateSettings || {};
+                    cur.sendTemplatesImmediately = nextVal;
+                    Promise.resolve(storage.set({
+                        foxenTemplateSettings: cur,
+                        sendTemplatesImmediately: nextVal
+                    })).catch(() => {});
+                })
+                .catch(() => {});
+        } catch (_) {}
+        const mainSw = document.getElementById('sendTemplatesImmediately');
+        if (mainSw) {
+            mainSw.classList.toggle('on', nextVal);
+            if (mainSw.type === 'checkbox') mainSw.checked = nextVal;
+        }
+        const sbSw = document.getElementById('fxnSbInstantSendSwitch');
+        if (sbSw) sbSw.classList.toggle('on', nextVal);
+        if (typeof showNotification === 'function') {
+            showNotification(nextVal ? 'Мгновенная отправка шаблонов включена' : 'Мгновенная отправка отключена (только вставка)', false);
+        }
+    });
+
+    const allBtn = createElement('button', {
+        type: 'button',
+        class: 'fxn-tpl-dock-btn fxn-tpl-all-btn',
+        title: 'Все шаблоны списком',
+        'aria-label': 'Все шаблоны списком'
+    });
+    allBtn.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>';
+    allBtn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        toggleTemplatePopover(allBtn);
+    });
+
+    actions.appendChild(instantBtn);
+    actions.appendChild(allBtn);
+
+    buttonsContainer.appendChild(prevBtn);
+    buttonsContainer.appendChild(rail);
+    buttonsContainer.appendChild(nextBtn);
+    buttonsContainer.appendChild(actions);
+
+    const updateScrollState = () => {
+        if (buttonsContainer.getAttribute('data-fxn-fullwidth') === '1') {
+            prevBtn.classList.add('is-hidden');
+            nextBtn.classList.add('is-hidden');
+            rail.classList.remove('has-fade-left', 'has-fade-right');
+            return;
+        }
+        const canLeft = rail.scrollLeft > 2;
+        const canRight = rail.scrollLeft + rail.clientWidth < rail.scrollWidth - 2;
+        prevBtn.classList.toggle('is-hidden', !canLeft);
+        nextBtn.classList.toggle('is-hidden', !canRight);
+        rail.classList.toggle('has-fade-left', canLeft);
+        rail.classList.toggle('has-fade-right', canRight);
+    };
+
+    const scrollByStep = (dir) => {
+        const step = Math.max(140, Math.round(rail.clientWidth * 0.65));
+        rail.scrollBy({ left: dir * step, behavior: 'smooth' });
+    };
+    prevBtn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        scrollByStep(-1);
+    });
+    nextBtn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        scrollByStep(1);
+    });
 
     // FunPay chat form structure:
     //   .chat-form > form > (.chat-form-input, .chat-form-attach, .chat-form-btn)
-    // The three cells are a flex row. To avoid breaking that row, we place our strip
-    // as a full-width block OUTSIDE the flex: right before the <form> (above) or right
-    // after it (below). This is robust regardless of FunPay's flex settings.
     const formEl   = chatInput.closest('form');
     const chatForm = chatInput.closest('.chat-form') || formEl;
     if (!chatForm || !chatForm.parentNode) {
         chatInput.parentElement.insertBefore(buttonsContainer, chatInput);
-        fillTemplateContainer(buttonsContainer);
-        return;
-    }
-
-    if (position === 'above') {
+    } else if (position === 'above') {
         buttonsContainer.setAttribute('data-fxn-pos', 'above');
-        // Insert as a sibling directly BEFORE the whole composer (.chat-form), exactly
-        // mirroring how "below" inserts after it. This keeps it outside the composer's
-        // inner padding so there's no phantom left gap.
         chatForm.parentNode.insertBefore(buttonsContainer, chatForm);
     } else {
         buttonsContainer.setAttribute('data-fxn-pos', 'bottom');
-        // Below the whole composer.
         chatForm.parentNode.insertBefore(buttonsContainer, chatForm.nextSibling);
     }
 
-    fillTemplateContainer(buttonsContainer);
+    fillTemplateContainer(rail);
 
-    // Let the mouse wheel scroll the horizontal strip (only when it actually overflows
-    // and we're not in full-width/column mode).
+    rail.addEventListener('scroll', updateScrollState, { passive: true });
+    if (typeof ResizeObserver !== 'undefined') {
+        const ro = new ResizeObserver(updateScrollState);
+        ro.observe(rail);
+        ro.observe(buttonsContainer);
+        buttonsContainer._fxnDockObserver = ro;
+    } else {
+        window.addEventListener('resize', updateScrollState);
+    }
+    requestAnimationFrame(updateScrollState);
+    setTimeout(updateScrollState, 120);
+
+    // Let the mouse wheel scroll the horizontal rail smoothly when overflowing.
     buttonsContainer.addEventListener('wheel', (e) => {
         if (buttonsContainer.getAttribute('data-fxn-fullwidth') === '1') return;
-        if (buttonsContainer.scrollWidth <= buttonsContainer.clientWidth) return;
+        if (rail.scrollWidth <= rail.clientWidth) return;
         if (e.deltaY === 0) return;
         e.preventDefault();
-        buttonsContainer.scrollLeft += e.deltaY;
+        rail.scrollLeft += e.deltaY;
     }, { passive: false });
 }
 function setupTemplatePopover() {
@@ -807,7 +954,7 @@ function toggleTemplatePopover(trigger) {
     const title = createElement('span', {});
     title.textContent = 'Шаблоны';
     const gear = createElement('button', { type: 'button', class: 'fxn-tpl-popover-gear', title: 'Настройки шаблонов' });
-    gear.innerHTML = '<span class="material-symbols-rounded">settings</span>';
+    gear.innerHTML = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>';
     gear.addEventListener('click', (e) => {
         e.stopPropagation();
         pop.remove();

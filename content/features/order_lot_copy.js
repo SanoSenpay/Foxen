@@ -142,22 +142,96 @@
         return '';
     }
 
-    // ── UI: кнопка под блоком «Оплаченный товар», на всю его ширину ──
+    // ── UI: кнопка под блоком «Оплаченный товар», на всю его ширину (Liquid Glass) ──
     function ensureStyles() {
         if (document.getElementById('fxn-olc-styles')) return;
         const s = document.createElement('style');
         s.id = 'fxn-olc-styles';
         s.textContent = `
-        .fxn-olc-btn{display:flex;width:100%;box-sizing:border-box;align-items:center;justify-content:center;gap:7px;
-            margin:6px 0 14px;padding:5px 16px;border-radius:8px;
-            border:1px solid var(--fxn-border,#dcdce4);background:var(--fxn-surface-2,#fafafd);color:var(--fxn-text,#16181d);
-            font-size:12px;font-weight:600;line-height:1.2;cursor:pointer;transition:border-color .14s,color .14s,background .14s;}
-        .fxn-olc-btn:hover{border-color:#2563eb;color:#2563eb;}
-        .fxn-olc-btn .material-symbols-rounded{font-size:15px;}
-        .fxn-olc-btn:disabled{opacity:.6;cursor:default;}
-        .fxn-olc-spin{width:14px;height:14px;border:2px solid rgba(37,99,235,.35);border-top-color:#2563eb;
-            border-radius:50%;animation:fxnOlcSpin .7s linear infinite;display:inline-block;}
-        @keyframes fxnOlcSpin{to{transform:rotate(360deg)}}
+        .fxn-olc-btn {
+            display: flex;
+            width: 100%;
+            height: 36px;
+            box-sizing: border-box;
+            align-items: center;
+            justify-content: center;
+            gap: 7px;
+            margin: 8px 0 14px;
+            padding: 0 14px;
+            border-radius: 11px;
+            border: 1px solid rgba(255, 255, 255, 0.12);
+            background: linear-gradient(180deg, rgba(255, 255, 255, 0.09) 0%, rgba(255, 255, 255, 0.035) 100%);
+            backdrop-filter: blur(16px) saturate(155%);
+            -webkit-backdrop-filter: blur(16px) saturate(155%);
+            box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 4px 14px rgba(0, 0, 0, 0.18);
+            color: rgba(244, 244, 245, 0.92);
+            font-family: Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+            font-size: 12.5px;
+            font-weight: 500;
+            letter-spacing: -0.005em;
+            line-height: 1;
+            cursor: pointer;
+            transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease, transform 0.12s ease;
+        }
+        .fxn-olc-btn:hover {
+            background: linear-gradient(180deg, rgba(255, 255, 255, 0.16) 0%, rgba(255, 255, 255, 0.07) 100%);
+            border-color: rgba(255, 255, 255, 0.24);
+            color: #ffffff;
+            transform: translateY(-0.5px);
+            box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 6px 18px rgba(0, 0, 0, 0.24);
+        }
+        .fxn-olc-btn:active {
+            transform: translateY(0) scale(0.99);
+        }
+        .fxn-olc-btn .fxn-olc-ico {
+            width: 14px;
+            height: 14px;
+            flex-shrink: 0;
+            display: block;
+        }
+        .fxn-olc-btn:disabled {
+            opacity: 0.6;
+            cursor: default;
+            transform: none;
+        }
+        .fxn-olc-spin {
+            width: 13px;
+            height: 13px;
+            border: 2px solid rgba(255, 255, 255, 0.22);
+            border-top-color: currentColor;
+            border-radius: 50%;
+            animation: fxnOlcSpin 0.7s linear infinite;
+            display: inline-block;
+            flex-shrink: 0;
+        }
+        html.fxn-popup-theme-light .fxn-olc-btn,
+        html[data-fxn-popup-theme="light"] .fxn-olc-btn,
+        html.fxn-theme-light:not(.fxn-popup-theme-dark):not([data-fxn-popup-theme="dark"]) .fxn-olc-btn,
+        html.fxn-custom-theme-off:not(.fxn-popup-theme-dark):not([data-fxn-popup-theme="dark"]):not(.fxn-popup-theme-transparent):not([data-fxn-popup-theme="transparent"]) .fxn-olc-btn {
+            background: linear-gradient(180deg, rgba(255, 255, 255, 0.92) 0%, rgba(241, 245, 249, 0.86) 100%);
+            border-color: rgba(15, 23, 42, 0.12);
+            box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.96), 0 4px 12px rgba(15, 23, 42, 0.08);
+            color: #0f172a;
+        }
+        html.fxn-popup-theme-light .fxn-olc-btn:hover,
+        html[data-fxn-popup-theme="light"] .fxn-olc-btn:hover,
+        html.fxn-theme-light:not(.fxn-popup-theme-dark):not([data-fxn-popup-theme="dark"]) .fxn-olc-btn:hover,
+        html.fxn-custom-theme-off:not(.fxn-popup-theme-dark):not([data-fxn-popup-theme="dark"]):not(.fxn-popup-theme-transparent):not([data-fxn-popup-theme="transparent"]) .fxn-olc-btn:hover {
+            background: #ffffff;
+            border-color: rgba(15, 23, 42, 0.22);
+            color: #0f172a;
+        }
+        html.fxn-popup-theme-light .fxn-olc-spin,
+        html[data-fxn-popup-theme="light"] .fxn-olc-spin,
+        html.fxn-theme-light:not(.fxn-popup-theme-dark):not([data-fxn-popup-theme="dark"]) .fxn-olc-spin,
+        html.fxn-custom-theme-off:not(.fxn-popup-theme-dark):not([data-fxn-popup-theme="dark"]):not(.fxn-popup-theme-transparent):not([data-fxn-popup-theme="transparent"]) .fxn-olc-spin {
+            border-color: rgba(15, 23, 42, 0.18);
+            border-top-color: #0f172a;
+        }
+        @media (prefers-reduced-motion: reduce) {
+            .fxn-olc-btn { transition: none !important; }
+        }
+        @keyframes fxnOlcSpin { to { transform: rotate(360deg); } }
         `;
         document.head.appendChild(s);
     }
@@ -243,7 +317,7 @@
         btn.type = 'button';
         btn.className = 'fxn-olc-btn';
         btn.title = 'Скопировать лот из этого заказа (создаёт копию через мастер, с EN-переводом и автовыдачей)';
-        btn.innerHTML = '<span class="material-symbols-rounded">content_copy</span> Копировать лот';
+        btn.innerHTML = '<svg class="fxn-olc-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg><span>Копировать лот</span>';
         btn.addEventListener('click', () => doCopy(btn));
 
         // Предпочтительно: прямо ПОД блоком «Оплаченный товар», на всю его ширину.

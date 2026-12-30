@@ -11,7 +11,7 @@
 
 <a href="https://addons.mozilla.org/ru/firefox/addon/foxen/"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/readme/btn-install-dark.svg"><img src="assets/readme/btn-install-light.svg" height="44" alt="Установить в Firefox"></picture></a>
 &nbsp;&nbsp;
-<a href="https://web.foxen.site/"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/readme/btn-web-dark.svg"><img src="assets/readme/btn-web-light.svg" height="44" alt="Веб-панель Foxen"></picture></a>
+<a href="https://foxen.cc/"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/readme/btn-web-dark.svg"><img src="assets/readme/btn-web-light.svg" height="44" alt="Веб-панель Foxen"></picture></a>
 &nbsp;&nbsp;
 <a href="https://github.com/SanoSenpay/Foxen"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/readme/btn-github-dark.svg"><img src="assets/readme/btn-github-light.svg" height="44" alt="GitHub репозиторий"></picture></a>
 

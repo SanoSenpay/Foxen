@@ -26,19 +26,25 @@
   function run(btn) {
     if (btn.getAttribute('data-busy') === '1') return;
     btn.setAttribute('data-busy', '1');
-    const orig = btn.textContent;
-    btn.textContent = 'Поднимаю…';
+    const labelEl = btn.querySelector('.fxn-raise-label');
+    const origLabel = labelEl ? labelEl.textContent : btn.textContent;
+    if (labelEl) labelEl.textContent = 'Поднимаю…';
+    else btn.textContent = 'Поднимаю…';
     btn.classList.add('disabled');
 
     if (!loggerPanel) {
         loggerPanel = document.createElement('div');
         loggerPanel.className = 'fxn-raise-logger';
-        loggerPanel.style.cssText = 'margin: 16px 0 24px 0; padding: 12px; background: rgba(15, 15, 15, 0.5); border: 1px solid rgba(255,255,255,0.12); border-radius: 12px; font-size: 13px; color: #eee; max-height: 200px; overflow-y: auto; text-align: left; box-shadow: 0 8px 32px rgba(0,0,0,0.4); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); display: none; width: 100%; box-sizing: border-box; text-shadow: 0 1px 2px rgba(0,0,0,0.8); font-family: monospace; line-height: 1.5;';
-        // Append after the parent wrapper if possible, or append to parent
-        btn.parentElement.parentElement.insertBefore(loggerPanel, btn.parentElement.nextSibling);
+        loggerPanel.style.cssText = 'margin: 10px 0 14px 0; padding: 12px 14px; background: rgba(15, 18, 26, 0.72); border: 1px solid rgba(255,255,255,0.12); border-radius: 12px; font-size: 12.5px; color: #eee; max-height: 200px; overflow-y: auto; text-align: left; box-shadow: inset 0 1px 0 rgba(255,255,255,0.12), 0 8px 28px rgba(0,0,0,0.34); backdrop-filter: blur(18px) saturate(160%); -webkit-backdrop-filter: blur(18px) saturate(160%); display: none; width: 100%; box-sizing: border-box; font-family: var(--fxn-font-mono, ui-monospace, monospace); line-height: 1.5;';
+        const anchor = document.querySelector('#foxen-selection-controls.foxen-selection-controls-profile')
+            || btn.closest('h5.fxn-profile-offers-head, h5.mb10.text-bold')
+            || btn.parentElement.parentElement;
+        if (anchor && anchor.parentElement) {
+            anchor.parentElement.insertBefore(loggerPanel, anchor.nextSibling);
+        }
     }
     
-    loggerPanel.innerHTML = '<div style="color: #fbbf24; font-weight: 700; margin-bottom: 8px; font-size: 14px; text-shadow: 0 2px 4px rgba(0,0,0,0.8);">Старт автоподнятия...</div>';
+    loggerPanel.innerHTML = '<div style="color: #fbbf24; font-weight: 700; margin-bottom: 8px; font-size: 13px;">Старт автоподнятия...</div>';
     loggerPanel.style.display = 'block';
 
     const logListener = (request) => {
@@ -56,7 +62,8 @@
       chrome.runtime.onMessage.removeListener(logListener);
       btn.removeAttribute('data-busy');
       btn.classList.remove('disabled');
-      btn.textContent = orig;
+      if (labelEl) labelEl.textContent = origLabel;
+      else btn.textContent = origLabel;
       
       const finishLine = document.createElement('div');
       finishLine.style.cssText = 'margin-top: 8px; color: #22c55e; font-weight: 700; border-top: 1px solid rgba(255,255,255,0.1); padding-top: 8px;';
@@ -101,9 +108,8 @@
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.id = 'fxn-raise-all-btn';
-    btn.className = selectBtn.className; // тот же вид
-    btn.textContent = 'Поднять все лоты';
-    btn.style.marginRight = '6px';
+    btn.className = 'fp-header-action-btn fxn-raise-all-btn';
+    btn.innerHTML = '<svg class="fxn-hdr-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="19" x2="12" y2="5"/><polyline points="6 11 12 5 18 11"/></svg><span class="fxn-raise-label">Поднять все лоты</span>';
     btn.addEventListener('click', () => run(btn));
 
     // Вставляем ПЕРЕД «Выбрать», не трогая саму кнопку.
@@ -112,6 +118,7 @@
   }
 
   function boot() {
+    if (!/^\/users\/\d+/.test(location.pathname)) return;
     if (tryMount()) return;
     // ждём появления кнопки «Выбрать», максимум ~15 сек
     let tries = 0;
@@ -119,15 +126,11 @@
       tries++;
       if (tryMount() || tries > 60) clearInterval(iv);
     }, 250);
-    // на смену страницы — перезапуск
-    let last = location.pathname;
-    setInterval(() => {
-      if (location.pathname !== last) {
-        last = location.pathname;
-        let t = 0;
-        const iv2 = setInterval(() => { t++; if (tryMount() || t > 60) clearInterval(iv2); }, 250);
-      }
-    }, 800);
+    window.addEventListener('popstate', () => {
+      if (!/^\/users\/\d+/.test(location.pathname)) return;
+      let t = 0;
+      const iv2 = setInterval(() => { t++; if (tryMount() || t > 60) clearInterval(iv2); }, 250);
+    });
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);

@@ -118,9 +118,9 @@
   function boot() {
     run();
     const obs = new MutationObserver(() => { scheduleRun(); });
-    try { obs.observe(document.body, { childList: true, subtree: true }); } catch {}
-    let last = location.href;
-    setInterval(() => { if (location.href !== last) { last = location.href; run(); } }, 800);
+    try { obs.observe(document.getElementById('content') || document.body, { childList: true, subtree: true }); } catch {}
+    window.addEventListener('popstate', scheduleRun);
+    window.addEventListener('hashchange', scheduleRun);
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);

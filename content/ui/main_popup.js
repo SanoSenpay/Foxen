@@ -6,9 +6,9 @@
 function getFoxenExtensionVersion() {
     try {
         const ext = typeof browser !== 'undefined' ? browser : chrome;
-        return ext?.runtime?.getManifest?.()?.version || '4.0.6';
+        return ext?.runtime?.getManifest?.()?.version || '4.1.0';
     } catch (_) {
-        return '4.0.6';
+        return '4.1.0';
     }
 }
 
@@ -51,6 +51,55 @@ function getModalOverlaysHTML() {
                 </div>
                 <div class="foxen-modal-footer">
                     <button id="autobump-category-save" class="btn btn-solid" type="button">Сохранить</button>
+                </div>
+            </div>
+        </div>
+
+        <div class="foxen-modal-overlay" id="autobump-exclude-modal-overlay" style="display: none; z-index: 20000000;">
+            <div class="foxen-modal-content">
+                <div class="foxen-modal-header">
+                    <h3>Исключить категории из поднятия</h3>
+                    <button class="foxen-modal-close" type="button">&times;</button>
+                </div>
+                <div class="foxen-modal-body">
+                    <div style="font-size:12px;color:var(--fxn-text-desc);margin-bottom:10px;line-height:1.45;">
+                        Отметьте категории, которые <b>не нужно</b> поднимать. Все остальные категории будут подниматься как обычно.
+                    </div>
+                    <div class="autobump-modal-controls" style="display:flex;gap:8px;margin-bottom:12px;">
+                        <input type="text" id="autobump-exclude-search" class="fxn-input" placeholder="Поиск по категориям..." style="flex:1;">
+                        <button id="autobump-exclude-clear" class="btn btn-ghost" type="button">Сбросить</button>
+                    </div>
+                    <div id="autobump-exclude-list" class="autobump-category-list" style="max-height:360px;overflow-y:auto;"></div>
+                </div>
+                <div class="foxen-modal-footer">
+                    <button id="autobump-exclude-save" class="btn btn-solid" type="button">Сохранить</button>
+                </div>
+            </div>
+        </div>
+
+        <div class="foxen-modal-overlay" id="fp-activate-inactive-modal-overlay" style="display: none; z-index: 20000000;">
+            <div class="foxen-modal-content" style="max-width:680px;">
+                <div class="foxen-modal-header">
+                    <h3>Неактивные лоты</h3>
+                    <button class="foxen-modal-close" type="button">&times;</button>
+                </div>
+                <div class="foxen-modal-body">
+                    <div class="autobump-modal-controls" style="display:flex;gap:8px;align-items:center;margin-bottom:10px;flex-wrap:wrap;">
+                        <input type="text" id="fp-inactive-search" class="fxn-input" placeholder="Поиск по названию или категории..." style="flex:1;min-width:180px;">
+                        <button id="fp-inactive-select-all" class="btn btn-ghost" type="button">Выбрать все</button>
+                        <span id="fp-inactive-count" style="font-size:12px;color:var(--fxn-text-desc);white-space:nowrap;">Найдено: 0 • Выбрано: 0</span>
+                    </div>
+                    <div id="fp-inactive-list" class="autobump-category-list" style="max-height:380px;overflow-y:auto;"></div>
+                    <div id="fp-inactive-progress" style="display:none;margin-top:12px;padding:10px 12px;border-radius:10px;background:var(--fxn-card-color,rgba(255,255,255,0.03));border:1px solid var(--fxn-divider-color,rgba(255,255,255,0.08));">
+                        <div style="height:6px;background:var(--fxn-divider-color,rgba(255,255,255,0.1));border-radius:3px;overflow:hidden;">
+                            <div id="fp-inactive-progress-bar" style="height:100%;width:0%;background:var(--fxn-accent,#c026d3);transition:width 0.2s ease;"></div>
+                        </div>
+                        <div id="fp-inactive-progress-text" style="font-size:12px;color:var(--fxn-text-main);margin-top:6px;"></div>
+                    </div>
+                </div>
+                <div class="foxen-modal-footer" style="display:flex;gap:8px;justify-content:flex-end;">
+                    <button id="fp-inactive-confirm-btn" class="btn btn-solid" type="button" disabled>Включить выбранные (0)</button>
+                    <button id="fp-inactive-close-btn" class="btn btn-ghost" type="button">Закрыть</button>
                 </div>
             </div>
         </div>
@@ -137,6 +186,134 @@ function getFoxenLogoUrl(isLight = false) {
         : file;
 }
 
+function readCachedPopupGeometry() {
+    try {
+        const raw = localStorage.getItem('foxen_popup_geometry') ?? sessionStorage.getItem('foxen_popup_geometry');
+        if (!raw) return null;
+        const parsed = JSON.parse(raw);
+        return parsed && typeof parsed === 'object' ? parsed : null;
+    } catch (_) {
+        return null;
+    }
+}
+
+function writeCachedPopupGeometry(patch) {
+    try {
+        const current = readCachedPopupGeometry() || {};
+        const next = { ...current, ...(patch || {}) };
+        const serialized = JSON.stringify(next);
+        localStorage.setItem('foxen_popup_geometry', serialized);
+        sessionStorage.setItem('foxen_popup_geometry', serialized);
+        return next;
+    } catch (_) {
+        return null;
+    }
+}
+
+function applyFoxenPopupGeometry(windowEl, geo, options = {}) {
+    if (!windowEl || !geo || typeof geo !== 'object') return false;
+    const isMobile = typeof window.fxnIsMobileDevice === 'function' ? window.fxnIsMobileDevice() : (window.innerWidth <= 992);
+    if (isMobile) return false;
+
+    const suppressTransition = !!options.suppressTransition;
+    let changed = false;
+
+    const desiredPos = {};
+    if (geo.dragged && geo.left !== undefined && geo.top !== undefined) {
+        let left = parseFloat(geo.left);
+        let top = parseFloat(geo.top);
+        if (!isNaN(left) && !isNaN(top)) {
+            left = Math.max(0, Math.min(left, Math.max(0, window.innerWidth - 680)));
+            top = Math.max(0, Math.min(top, Math.max(0, window.innerHeight - 480)));
+            desiredPos.left = `${Math.round(left)}px`;
+            desiredPos.top = `${Math.round(top)}px`;
+        }
+    }
+
+    const desiredSize = {};
+    if (geo.width !== undefined && geo.width !== null) {
+        const wVal = parseInt(geo.width, 10);
+        if (!isNaN(wVal) && wVal >= 680) {
+            desiredSize.width = `${wVal}px`;
+        } else {
+            desiredSize.removeWidth = true;
+        }
+    }
+    if (geo.height !== undefined && geo.height !== null) {
+        const hVal = parseInt(geo.height, 10);
+        if (!isNaN(hVal) && hVal >= 480) {
+            desiredSize.height = `${hVal}px`;
+        } else {
+            desiredSize.removeHeight = true;
+        }
+    }
+
+    const needsPos = desiredPos.left !== undefined && (
+        !windowEl.classList.contains('no-transform') ||
+        !windowEl.classList.contains('fxn-dragged') ||
+        windowEl.style.position !== 'fixed' ||
+        windowEl.style.margin !== '0px' && windowEl.style.margin !== '0' ||
+        windowEl.style.left !== desiredPos.left ||
+        windowEl.style.top !== desiredPos.top
+    );
+    const needsWidth = desiredSize.width !== undefined
+        ? windowEl.style.width !== desiredSize.width
+        : (desiredSize.removeWidth && !!windowEl.style.width);
+    const needsHeight = desiredSize.height !== undefined
+        ? windowEl.style.height !== desiredSize.height
+        : (desiredSize.removeHeight && !!windowEl.style.height);
+
+    if (!needsPos && !needsWidth && !needsHeight) return false;
+
+    if (suppressTransition) {
+        windowEl.classList.add('fxn-no-transition');
+    }
+
+    if (needsPos) {
+        windowEl.classList.add('no-transform');
+        windowEl.classList.add('fxn-dragged');
+        windowEl.style.setProperty('position', 'fixed', 'important');
+        windowEl.style.setProperty('margin', '0', 'important');
+        windowEl.style.setProperty('left', desiredPos.left, 'important');
+        windowEl.style.setProperty('top', desiredPos.top, 'important');
+        changed = true;
+    }
+    if (needsWidth) {
+        if (desiredSize.width !== undefined) {
+            windowEl.style.setProperty('width', desiredSize.width, 'important');
+        } else {
+            windowEl.style.removeProperty('width');
+        }
+        changed = true;
+    }
+    if (needsHeight) {
+        if (desiredSize.height !== undefined) {
+            windowEl.style.setProperty('height', desiredSize.height, 'important');
+        } else {
+            windowEl.style.removeProperty('height');
+        }
+        changed = true;
+    }
+
+    if (suppressTransition) {
+        if (typeof window.requestAnimationFrame === 'function') {
+            window.requestAnimationFrame(() => {
+                windowEl.classList.remove('fxn-no-transition');
+            });
+        } else {
+            void windowEl.offsetWidth;
+            windowEl.classList.remove('fxn-no-transition');
+        }
+    }
+
+    return changed;
+}
+
+if (typeof window !== 'undefined') {
+    window.__fxnApplyPopupGeometry = applyFoxenPopupGeometry;
+    window.__fxnWriteCachedPopupGeometry = writeCachedPopupGeometry;
+}
+
 function createMainPopup() {
     injectFoxenFonts();
 
@@ -216,7 +393,6 @@ function createMainPopup() {
                                 <div class="nav-chevron"></div>
                             </div>
                             <div class="nav-sub">
-                                <div class="nav-subitem" data-target="profile"><span class="dot"></span>Мой профиль & Баннеры</div>
                                 <div class="nav-subitem" data-target="ai_msg_config"><span class="dot"></span>ИИ Настройка сообщений <span style="font-size:9.5px;font-weight:700;padding:1px 6px;border-radius:4px;background:rgba(255,255,255,0.08);color:#ffffff;border:1px solid rgba(255,255,255,0.18);margin-left:auto;letter-spacing:0.04em;">DEV</span></div>
                                 <div class="nav-subitem active" data-target="general"><span class="dot"></span>Общие настройки</div>
                                 <div class="nav-subitem" data-target="accounts"><span class="dot"></span>Мульти-аккаунты</div>
@@ -233,8 +409,8 @@ function createMainPopup() {
                                 <div class="nav-chevron"></div>
                             </div>
                             <div class="nav-sub">
-                                <div class="nav-subitem" data-target="profile"><span class="dot"></span>Баннеры предложений <span style="font-size:9.5px;font-weight:700;padding:1px 6px;border-radius:4px;background:rgba(255,126,54,0.15);color:#ff7e36;border:1px solid rgba(255,126,54,0.3);margin-left:auto;">74</span></div>
                                 <div class="nav-subitem" data-target="lot_io"><span class="dot"></span>Управление лотами</div>
+                                <div class="nav-subitem" data-target="ai_audit"><span class="dot"></span>ИИ-Аудит лотов</div>
                                 <div class="nav-subitem" data-target="autobump"><span class="dot"></span>Авто-поднятие</div>
                                 <div class="nav-subitem" data-target="auto_delivery"><span class="dot"></span>Авто-выдача</div>
                             </div>
@@ -315,11 +491,11 @@ function createMainPopup() {
 
                     <!-- Account status in footer -->
                     <div class="account">
-                        <div class="account-row" id="fxnSidebarAccountWidget" title="Нажмите для перехода в профиль и выбор баннеров лотов">
+                        <div class="account-row" id="fxnSidebarAccountWidget" title="Нажмите для перехода в профиль">
                             <div class="avatar"><img src="${logoUrl}" alt="Avatar" id="fxnSidebarAvatar"></div>
                             <div class="account-text">
                                 <div class="name"><span id="fxnSidebarUsername">Foxen User</span> <span class="account-tag" id="fxnSidebarTag">PREMIUM</span></div>
-                                <div class="sub" id="fxnSidebarSub">v3.4.0 active</div>
+                                <div class="sub" id="fxnSidebarSub">ID —</div>
                             </div>
                             <div class="chevron"></div>
                         </div>
@@ -336,28 +512,22 @@ function createMainPopup() {
                                 <div class="panel-icon"><span class="material-symbols-rounded">account_circle</span></div>
                                 <div>
                                     <div class="crumb">Foxen &amp; Профиль</div>
-                                    <h1>Мой профиль &amp; Баннеры лотов</h1>
-                                    <p>Информация об аккаунте, статус подписки и выборка графического баннера для ваших предложений</p>
+                                    <h1>Мой профиль</h1>
+                                    <p>Информация об аккаунте, статус подписки и статистика продавца</p>
                                 </div>
-                                <div class="header-actions" style="margin-left:auto; display:flex; gap:10px; align-items:center;">
+                                <div class="fxn-profile-header-actions">
                                     <button type="button" class="btn btn-ghost btn-sm" id="fxnProfileRefreshBtn" title="Обновить профиль из базы данных">
-                                        <span class="material-symbols-rounded">refresh</span>
+                                        <span class="material-symbols-rounded fxn-refresh-icon">refresh</span>
                                         <span>Обновить</span>
                                     </button>
                                 </div>
                             </div>
 
-                            <!-- Profile & Subscription Grid (Full width) -->
-                            <div class="fxn-profile-grid">
-                                <!-- User Account Card -->
-                                <div class="fxn-profile-card">
-                                    <div class="fxn-profile-card-header">
-                                        <div class="fxn-profile-card-title">
-                                            <span class="material-symbols-rounded">badge</span>
-                                            <span>Аккаунт FunPay</span>
-                                        </div>
-                                    </div>
-                                    <div class="fxn-profile-user-hero">
+                            <!-- Profile & Subscription Overview (Full-width stacked) -->
+                            <div class="fxn-profile-overview">
+                                <!-- Surface 1: Seller Identity & Metrics -->
+                                <div class="fxn-profile-card fxn-profile-hero-card">
+                                    <div class="fxn-profile-hero-top">
                                         <div class="fxn-profile-avatar-wrap">
                                             <img src="${logoUrl}" alt="Avatar" id="fxnProfileAvatar" class="fxn-profile-avatar">
                                             <span class="fxn-profile-online-dot" id="fxnProfileOnlineDot" title="Онлайн"></span>
@@ -367,223 +537,148 @@ function createMainPopup() {
                                                 <span class="fxn-profile-username fxn-spm-username" id="fxnProfileUsername">Foxen User</span>
                                             </div>
                                             <div class="fxn-profile-tags-wrap">
-                                                <div class="fxn-profile-id-box" id="fxnProfileCopyIdBtn" title="Нажмите, чтобы скопировать Foxen ID">
-                                                    <span class="material-symbols-rounded" style="font-size:15px; opacity:0.8;">fingerprint</span>
-                                                    <span class="fxn-profile-mono" id="fxnProfileFoxenId">FX-000000</span>
-                                                    <span class="material-symbols-rounded copy-icon" style="font-size:14px; margin-left:4px;">content_copy</span>
-                                                </div>
-                                                <a href="#" target="_blank" class="fxn-profile-fpid-link" id="fxnProfileFpUserLink" title="Открыть профиль на FunPay">
-                                                    <span class="material-symbols-rounded" style="font-size:15px; opacity:0.8;">person</span>
-                                                    <span>FunPay ID: <b id="fxnProfileFpUserId">—</b></span>
-                                                    <span class="material-symbols-rounded" style="font-size:13px;">open_in_new</span>
-                                                </a>
+                                                <button type="button" class="fxn-profile-id-box" id="fxnProfileCopyIdBtn" title="Нажмите, чтобы скопировать FunPay ID">
+                                                    <span class="material-symbols-rounded">fingerprint</span>
+                                                    <span class="fxn-profile-mono">ID <span id="fxnProfileFpUserId">—</span></span>
+                                                    <span class="material-symbols-rounded copy-icon">content_copy</span>
+                                                </button>
                                             </div>
                                         </div>
-                                    </div>
-
-                                    <!-- FunPay Stats Row -->
-                                    <div class="fxn-profile-stats-row">
-                                        <div class="fxn-pstat-item" id="fxnProfileRatingBox" title="Рейтинг продавца (нажмите для просмотра отзывов)">
-                                            <div class="fxn-pstat-val"><span class="star">★</span> <span id="fxnProfileRatingVal">5.0</span></div>
-                                            <div class="fxn-pstat-lbl">Рейтинг</div>
-                                        </div>
-                                        <div class="fxn-pstat-item" id="fxnProfileReviewsBox" title="Отзывы покупателей на FunPay">
-                                            <div class="fxn-pstat-val"><span class="material-symbols-rounded" style="font-size:17px; color:#60a5fa;">rate_review</span> <span id="fxnProfileReviewsVal">—</span></div>
-                                            <div class="fxn-pstat-lbl">Отзывы</div>
-                                        </div>
-                                        <div class="fxn-pstat-item" id="fxnProfileLotsBox" title="Предложений на продаже">
-                                            <div class="fxn-pstat-val"><span class="material-symbols-rounded" style="font-size:17px; color:#34d399;">shopping_bag</span> <span id="fxnProfileLotsVal">—</span></div>
-                                            <div class="fxn-pstat-lbl">Лоты</div>
-                                        </div>
-                                    </div>
-                                </div>
-
-                                <!-- Subscription & License Card -->
-                                <div class="fxn-profile-card">
-                                    <div class="fxn-profile-card-header">
-                                        <div class="fxn-profile-card-title">
-                                            <span class="material-symbols-rounded">military_tech</span>
-                                            <span>Подписка Foxen</span>
-                                        </div>
-                                        <a href="https://t.me/FoxenFF_Bot" target="_blank" class="btn btn-ghost btn-sm fxn-spm-tg-stars-btn" style="display:inline-flex; align-items:center; gap:5px; font-size:11.5px; color:#ffb74d; text-decoration:none; padding:4px 10px; border-radius:7px; border:1px solid rgba(255,183,77,0.3); background:rgba(255,183,77,0.06); font-weight:500;">
-                                            <span class="material-symbols-rounded" style="font-size:15px; color:#ffb74d;">stars</span>
-                                            <span>Купить за Stars</span>
-                                            <span class="material-symbols-rounded" style="font-size:13px; opacity:0.7;">open_in_new</span>
+                                        <a href="#" target="_blank" rel="noopener noreferrer" class="fxn-profile-fpid-link" id="fxnProfileFpUserLink" title="Открыть профиль на FunPay">
+                                            <span>Профиль FunPay</span>
+                                            <span class="material-symbols-rounded">open_in_new</span>
                                         </a>
                                     </div>
 
-                                    <div class="fxn-profile-meta-list">
-                                        <div class="fxn-profile-meta-row">
-                                            <span class="label">Тариф</span>
-                                            <span class="val fxn-spm-val fxn-spm-plan-smallcaps fxn-premium-shimmer" id="fxnProfileSubPlan">LIFETIME</span>
-                                        </div>
-                                        <div class="fxn-profile-meta-row">
-                                            <span class="label">Статус</span>
-                                            <span class="val fxn-spm-status-wrap">
-                                                <span class="fxn-spm-status-dot active" id="fxnProfileStatusDot"></span>
-                                                <span id="fxnProfileSubStatus">Активна</span>
+                                    <div class="fxn-profile-stats-bar">
+                                        <button type="button" class="fxn-pstat-cell" id="fxnProfileRatingBox" title="Рейтинг продавца (нажмите для просмотра отзывов)">
+                                            <span class="fxn-pstat-left">
+                                                <span class="material-symbols-rounded fxn-pstat-ico fxn-pstat-ico-star">star</span>
+                                                <span class="fxn-pstat-lbl">Рейтинг</span>
+                                            </span>
+                                            <span class="fxn-pstat-val" id="fxnProfileRatingVal">5.0</span>
+                                        </button>
+                                        <button type="button" class="fxn-pstat-cell" id="fxnProfileReviewsBox" title="Отзывы покупателей на FunPay">
+                                            <span class="fxn-pstat-left">
+                                                <span class="material-symbols-rounded fxn-pstat-ico">rate_review</span>
+                                                <span class="fxn-pstat-lbl">Отзывы</span>
+                                            </span>
+                                            <span class="fxn-pstat-val" id="fxnProfileReviewsVal">—</span>
+                                        </button>
+                                        <button type="button" class="fxn-pstat-cell" id="fxnProfileLotsBox" title="Предложений на продаже">
+                                            <span class="fxn-pstat-left">
+                                                <span class="material-symbols-rounded fxn-pstat-ico">shopping_bag</span>
+                                                <span class="fxn-pstat-lbl">Лоты</span>
+                                            </span>
+                                            <span class="fxn-pstat-val" id="fxnProfileLotsVal">—</span>
+                                        </button>
+                                    </div>
+                                </div>
+
+                                <!-- Surface 2: Subscription & License Key -->
+                                <div class="fxn-profile-card fxn-profile-sub-card">
+                                    <div class="fxn-profile-sub-head">
+                                        <div class="fxn-profile-sub-title-wrap">
+                                            <span class="material-symbols-rounded fxn-profile-sub-ico">military_tech</span>
+                                            <span class="fxn-profile-sub-title">Подписка Foxen</span>
+                                            <span class="fxn-sub-status-pill">
+                                                <span class="fxn-spm-status-dot" id="fxnProfileStatusDot"></span>
+                                                <span id="fxnProfileSubStatus">Не активна</span>
                                             </span>
                                         </div>
-                                        <div class="fxn-profile-meta-row">
-                                            <span class="label">Действует до</span>
-                                            <span class="val" id="fxnProfileSubExpiry">Бессрочно</span>
-                                        </div>
-                                        <div class="fxn-profile-meta-row fxn-clickable-row" id="fxnProfileEffectRow" title="Нажмите для настройки анимации ника">
-                                            <span class="label">Эффект ника</span>
-                                            <span class="val" style="color:var(--fxn-accent,#ff7e36); display:flex; align-items:center; gap:4px;">
-                                                <span id="fxnProfileEffectVal">Стандарт</span>
-                                                <span class="material-symbols-rounded" style="font-size:14px;">arrow_forward</span>
-                                            </span>
-                                        </div>
+                                        <a href="https://foxen.cc/premium" target="_blank" rel="noopener noreferrer" class="fxn-profile-stars-btn fxn-spm-tg-stars-btn">
+                                            <span class="material-symbols-rounded">stars</span>
+                                            <span>Купить Premium</span>
+                                            <span class="material-symbols-rounded fxn-stars-ext">open_in_new</span>
+                                        </a>
                                     </div>
 
-                                    <!-- License Activation Form -->
-                                    <div class="fxn-license-inline-form" style="margin-top:12px; padding-top:12px; border-top:1px solid rgba(255,255,255,0.08);">
-                                        <div style="font-size:11.5px; color:var(--fxn-text-subtle, #9ca3af); margin-bottom:8px;">
-                                            Активировать новый ключ подписки:
+                                    <div class="fxn-profile-sub-strip">
+                                        <div class="fxn-sub-metric">
+                                            <span class="fxn-sub-lbl">Тариф</span>
+                                            <span class="fxn-sub-val fxn-sub-plan" id="fxnProfileSubPlan">FREE</span>
                                         </div>
-                                        <div style="display:flex; gap:8px; align-items:center;">
-                                            <input type="text" id="fxnLicenseKeyInput" class="fxn-input" placeholder="FXN-M01-XXXX-XXXX-XXXX-XXXX" autocomplete="off" spellcheck="false" style="flex:1; font-family:monospace; font-size:12px; letter-spacing:0.04em; text-transform:uppercase; padding:7px 10px;">
-                                            <button type="button" id="fxnRedeemKeyBtn" class="btn btn-solid" style="background:#ff7e36; color:#fff; border:none; padding:7px 14px; font-weight:600; font-size:12px; display:inline-flex; align-items:center; gap:5px; border-radius:7px; cursor:pointer; white-space:nowrap;">
-                                                <span class="material-symbols-rounded" style="font-size:16px;">check_circle</span>
+                                        <div class="fxn-sub-metric">
+                                            <span class="fxn-sub-lbl">Действует до</span>
+                                            <span class="fxn-sub-val fxn-profile-tabular" id="fxnProfileSubExpiry">—</span>
+                                        </div>
+                                        <button type="button" class="fxn-sub-metric fxn-clickable-cell" id="fxnProfileEffectRow" title="Нажмите для настройки анимации ника">
+                                            <span class="fxn-sub-lbl">Эффект ника</span>
+                                            <span class="fxn-sub-val fxn-profile-effect-link">
+                                                <span id="fxnProfileEffectVal">Стандарт</span>
+                                                <span class="material-symbols-rounded">chevron_right</span>
+                                            </span>
+                                        </button>
+                                    </div>
+
+                                    <div class="fxn-free-gift-banner fxn-free-gift-banner--profile" role="region" aria-label="Бесплатный Foxen Premium на 1 месяц">
+                                        <div class="fxn-free-gift-lead">
+                                            <span class="material-symbols-rounded fxn-free-gift-glyph" aria-hidden="true">redeem</span>
+                                            <div class="fxn-free-gift-text">
+                                                <div class="fxn-free-gift-title">Бесплатный месяц Foxen Premium</div>
+                                                <div class="fxn-free-gift-sub">За подписку на канал и группу в @foxenbot</div>
+                                            </div>
+                                        </div>
+                                        <a href="https://t.me/foxenbot?start=free_premium" target="_blank" rel="noopener noreferrer" class="fxn-free-gift-gold-btn">
+                                            <span>Забрать ключ</span>
+                                            <span class="material-symbols-rounded" aria-hidden="true">arrow_outward</span>
+                                        </a>
+                                    </div>
+
+                                    <div class="fxn-license-bar">
+                                        <div class="fxn-license-input-row">
+                                            <div class="fxn-license-input-wrap">
+                                                <span class="material-symbols-rounded fxn-license-key-ico">key</span>
+                                                <input type="text" id="fxnLicenseKeyInput" class="fxn-input fxn-license-input" placeholder="Активация ключа: FXN-M01-XXXX-XXXX-XXXX-XXXX" autocomplete="off" spellcheck="false">
+                                            </div>
+                                            <button type="button" id="fxnRedeemKeyBtn" class="fxn-license-submit-btn">
+                                                <span class="material-symbols-rounded">check_circle</span>
                                                 <span>Активировать</span>
                                             </button>
                                         </div>
-                                        <div id="fxnLicenseFeedback" style="margin-top:8px; font-size:12px; border-radius:7px; padding:7px 10px; display:none;"></div>
+                                        <div id="fxnLicenseFeedback" class="fxn-license-feedback"></div>
                                     </div>
                                 </div>
                             </div>
 
-                            <!-- BANNERS MANAGEMENT SECTION -->
-                            <div class="group" style="margin-top:20px;">
-                                <div class="group-header">
-                                    <div class="group-icon"><span class="material-symbols-rounded">wallpaper</span></div>
-                                    <div>
-                                        <div class="group-title">Баннеры предложений в таблице лотов</div>
-                                        <div class="group-desc">Стилизованные графические баннеры для выделения ваших предложений в общей таблице категорий FunPay</div>
-                                    </div>
-                                </div>
-
-                                <!-- Main Settings Controls -->
-                                <div class="row">
-                                    <div class="row-info">
-                                        <div class="row-title">Включить графические баннеры лотов</div>
-                                        <div class="row-desc">Отображать стилизованный фон на ваших строках в таблице FunPay</div>
-                                    </div>
-                                    <div class="row-ctrl">
-                                        <label class="switch" data-toggle="offerBannersEnabled">
-                                            <input type="checkbox" id="fxnOfferBannersToggle" checked>
-                                            <span class="slider"></span>
-                                        </label>
-                                    </div>
-                                </div>
-
-                                <div class="row">
-                                    <div class="row-info">
-                                        <div class="row-title">Режим применения баннеров</div>
-                                        <div class="row-desc">Показывать баннер только на ваших собственных лотах или на всех лотах страницы (демонстрация)</div>
-                                    </div>
-                                    <div class="row-ctrl">
-                                        <select id="fxnBannerModeSelect" class="fxn-select" style="min-width:210px;">
-                                            <option value="own">Только мои предложения (Рекомендуется)</option>
-                                            <option value="all">Все предложения на странице (Демо)</option>
-                                        </select>
-                                    </div>
-                                </div>
-
-                                <div class="row">
-                                    <div class="row-info">
-                                        <div class="row-title">Яркость / Непрозрачность баннера</div>
-                                        <div class="row-desc">Регулирует яркость фона для максимальной читаемости текста предложений (<b id="fxnBannerBrightnessVal">95%</b>)</div>
-                                    </div>
-                                    <div class="row-ctrl" style="min-width:220px;">
-                                        <input type="range" id="fxnBannerBrightnessSlider" min="20" max="100" value="95" step="1" style="width:100%;">
-                                    </div>
-                                </div>
-
-                                <!-- LIVE INTERACTIVE PREVIEW -->
-                                <div style="margin: 18px 0 10px 0;">
-                                    <div style="font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; color: var(--fxn-text-subtle, #9ca3af); margin-bottom: 8px; display:flex; align-items:center; gap:6px;">
-                                        <span class="material-symbols-rounded" style="font-size:16px; color:#ff7e36;">visibility</span>
-                                        <span>Живое превью лота в таблице FunPay:</span>
-                                        <span id="fxnPreviewActiveBadge" style="margin-left:auto; font-size:11px; padding:2px 8px; border-radius:5px; background:rgba(255,126,54,0.15); color:#ff7e36; border:1px solid rgba(255,126,54,0.3); font-weight:600;">Баннер #11</span>
-                                    </div>
-
-                                    <div class="fxn-lot-banner-preview-frame">
-                                        <div class="tc-item fxn-has-banner fxn-preview-row" id="fxnBannerPreviewRow">
-                                            <div class="tc-desc">
-                                                <div class="tc-desc-text">❤️ 🌸 [Готовый пак эмодзи] 🌸 [ +100 штук ] [ КРАСНАЯ ТЕМАТИКА ] 🌸 ❤️, Дизайн</div>
-                                            </div>
-                                            <div class="tc-user">
-                                                <div class="media-user-wrap">
-                                                    <div class="media-user-name" id="fxnPreviewUserName">VireonShop</div>
-                                                    <div class="media-user-reviews">
-                                                        <span class="rating"><span class="stars">★★★★★</span> 5.0</span>
-                                                        <span class="review-count">38 отзывов</span>
-                                                        <span class="online-status">на сайте год</span>
-                                                    </div>
-                                                </div>
-                                            </div>
-                                            <div class="tc-amount">98 шт.</div>
-                                            <div class="tc-price">
-                                                <span class="val">0.0122</span>
-                                                <span class="unit">$</span>
-                                                <span class="auto-dlv-badge" title="Автоматическая выдача">⚡</span>
-                                            </div>
+                            <!-- ═══ КАСТОМНЫЙ НИК (100 GPU-ЭФФЕКТОВ) ═══ -->
+                            <div class="section-label" style="margin-top: 20px;">Кастомный ник (100 GPU-эффектов)</div>
+                            <div class="group" id="fxnNicknameFxGroup">
+                                <div class="fxn-nfx-studio">
+                                    <div class="fxn-nfx-stage">
+                                        <div class="fxn-nfx-stage-meta">
+                                            <span class="fxn-nfx-code-pill" id="fxnNfxCodePill">Стандарт</span>
+                                            <span class="fxn-nfx-stage-badge" id="fxnNfxStageBadge">Предпросмотр</span>
+                                        </div>
+                                        <div class="fxn-nfx-stage-preview">
+                                            <span class="fxn-nfx-preview-name" id="fxnNfxPreviewHost">Foxen</span>
                                         </div>
                                     </div>
-                                </div>
-
-                                <!-- BANNER CATALOG & SELECTION GRID -->
-                                <div style="margin-top:24px;">
-                                    <div class="fxn-catalog-header-bar">
-                                        <div class="fxn-catalog-title-wrap">
-                                            <span class="material-symbols-rounded" style="color:#ff7e36; font-size:20px;">grid_view</span>
-                                            <span style="font-size:14px; font-weight:700; color:var(--fxn-text-main, #fff);">Каталог готовых баннеров</span>
-                                            <span class="badge" id="fxnBannerTotalCount" style="padding:2px 8px; border-radius:12px; background:rgba(255,255,255,0.08); font-size:11px; font-weight:600; color:#fff;">74 баннеров</span>
+                                    <div class="fxn-nfx-colors-bar" id="fxnNfxColorsBar" style="display:none;">
+                                        <div class="fxn-nfx-colors" id="fxnNfxColorRow"></div>
+                                    </div>
+                                    <div class="fxn-nfx-action-bar">
+                                        <div class="fxn-nfx-actions">
+                                            <button type="button" class="fxn-nfx-btn" id="fxnNfxResetColorsBtn" style="display:none;">Сбросить цвета</button>
+                                            <button type="button" class="fxn-nfx-btn" id="fxnNfxClearBtn">Убрать</button>
+                                            <button type="button" class="fxn-nfx-btn primary" id="fxnNfxSaveBtn">Сохранить</button>
                                         </div>
-
-                                        <!-- Search input -->
-                                        <div class="fxn-catalog-search-wrap">
-                                            <span class="material-symbols-rounded search-icon">search</span>
-                                            <input type="text" id="fxnBannerSearchInput" class="fxn-input" placeholder="Поиск по номеру (1-80)..." autocomplete="off" spellcheck="false">
-                                            <button type="button" id="fxnBannerSearchClearBtn" class="clear-btn" style="display:none;" title="Сбросить поиск">
-                                                <span class="material-symbols-rounded" style="font-size:14px;">close</span>
+                                        <div class="fxn-nfx-status" id="fxnNfxStatus" role="status" aria-live="polite"></div>
+                                    </div>
+                                    <div class="fxn-nfx-toolbar">
+                                        <div class="fxn-nfx-search-wrap">
+                                            <span class="material-symbols-rounded fxn-nfx-search-icon" aria-hidden="true">search</span>
+                                            <input type="search" class="fxn-nfx-search" id="fxnNfxSearch" placeholder="Поиск (#01, золото, неон...)" autocomplete="off">
+                                        </div>
+                                        <div class="fxn-nfx-toolbar-meta">
+                                            <button type="button" class="fxn-nfx-anim-toggle" id="fxnNfxAnimateAllBtn" aria-pressed="false">
+                                                <span class="material-symbols-rounded" aria-hidden="true">play_arrow</span>
+                                                <span>Анимация</span>
                                             </button>
+                                            <span class="fxn-nfx-count-badge" id="fxnNfxCountBadge">100 из 100</span>
                                         </div>
                                     </div>
-
-                                    <!-- Filter chips -->
-                                    <div class="fxn-catalog-filter-chips" id="fxnBannerFilterChips">
-                                        <button type="button" class="fxn-chip active" data-range="all">Все (74)</button>
-                                        <button type="button" class="fxn-chip" data-range="1-20">1 — 20</button>
-                                        <button type="button" class="fxn-chip" data-range="21-40">21 — 40</button>
-                                        <button type="button" class="fxn-chip" data-range="41-60">41 — 60</button>
-                                        <button type="button" class="fxn-chip" data-range="61-80">61 — 80</button>
-                                    </div>
-
-                                    <!-- Grid of 74 Cards -->
-                                    <div class="fxn-banner-cards-grid" id="fxnBannerCardsGrid">
-                                        <!-- Populated dynamically by JS -->
-                                    </div>
-                                </div>
-
-                                <!-- CUSTOM BANNER OPTION -->
-                                <div class="fxn-custom-banner-box" style="margin-top:24px; padding:16px; border-radius:12px; background:rgba(255,255,255,0.02); border:1px solid rgba(255,255,255,0.08);">
-                                    <div style="font-size:13px; font-weight:600; color:var(--fxn-text-main,#fff); margin-bottom:4px; display:flex; align-items:center; gap:6px;">
-                                        <span class="material-symbols-rounded" style="font-size:17px; color:#a78bfa;">link</span>
-                                        <span>Свой баннер по прямой ссылке (URL / GIF)</span>
-                                    </div>
-                                    <div style="font-size:11.5px; color:var(--fxn-text-subtle,#9ca3af); margin-bottom:10px;">
-                                        Вы можете указать прямую ссылку на любое изображение или анимацию (рекомендуемый размер: 1200x80 px).
-                                    </div>
-                                    <div style="display:flex; gap:8px;">
-                                        <input type="text" id="fxnCustomBannerInput" class="fxn-input" placeholder="https://example.com/my-banner.png или .gif" autocomplete="off" spellcheck="false" style="flex:1; font-size:12px;">
-                                        <button type="button" id="fxnCustomBannerApplyBtn" class="btn btn-ghost" style="white-space:nowrap; padding:7px 14px;">
-                                            <span class="material-symbols-rounded" style="font-size:16px;">save</span>
-                                            <span>Применить свой</span>
-                                        </button>
-                                    </div>
+                                    <div class="fxn-nfx-grid" id="fxnNfxGrid"></div>
                                 </div>
                             </div>
                         </div>
@@ -599,24 +694,24 @@ function createMainPopup() {
                                     <h1>ИИ Настройка сообщений</h1>
                                     <p>Автоматическая генерация и настройка шаблонов и автоответов под ваш персональный стиль</p>
                                 </div>
-                                <div class="status-pill" style="color: #ffffff; border-color: rgba(255, 255, 255, 0.22); background: rgba(255, 255, 255, 0.06);">
-                                    <span class="material-symbols-rounded" style="font-size: 14px; color: #ffffff;">construction</span>
+                                <div class="status-pill" style="color: var(--fxn-text-main); border-color: var(--fxn-divider-color); background: var(--fxn-card-color);">
+                                    <span class="material-symbols-rounded" style="font-size: 14px; color: var(--fxn-text-main);">construction</span>
                                     <span>В РАЗРАБОТКЕ</span>
                                 </div>
                             </div>
 
-                            <div class="group fxn-empty-dev-card" style="padding: 48px 24px; text-align: center; display: flex !important; flex-direction: column !important; align-items: center !important; justify-content: center !important; gap: 16px; background: rgba(255, 255, 255, 0.02); border: 1px dashed rgba(255, 255, 255, 0.16); border-radius: 16px; width: 100%; box-sizing: border-box;">
-                                <div style="width: 64px; height: 64px; border-radius: 18px; background: rgba(255, 255, 255, 0.06); border: 1px solid rgba(255, 255, 255, 0.16); display: flex !important; align-items: center !important; justify-content: center !important; color: #ffffff; box-shadow: 0 0 24px rgba(255, 255, 255, 0.05); margin: 0 auto !important; align-self: center !important;">
-                                    <span class="material-symbols-rounded" style="font-size: 32px; color: #ffffff; display: flex; align-items: center; justify-content: center;">auto_awesome</span>
+                            <div class="group fxn-empty-dev-card" style="padding: 48px 24px; text-align: center; display: flex !important; flex-direction: column !important; align-items: center !important; justify-content: center !important; gap: 16px; background: var(--fxn-card-color); border: 1px dashed var(--fxn-divider-color); border-radius: 16px; width: 100%; box-sizing: border-box;">
+                                <div style="width: 64px; height: 64px; border-radius: 18px; background: var(--fxn-card-color-hover); border: 1px solid var(--fxn-divider-color); display: flex !important; align-items: center !important; justify-content: center !important; color: var(--fxn-text-main); margin: 0 auto !important; align-self: center !important;">
+                                    <span class="material-symbols-rounded" style="font-size: 32px; color: var(--fxn-text-main); display: flex; align-items: center; justify-content: center;">auto_awesome</span>
                                 </div>
                                 <div style="display: flex !important; flex-direction: column !important; align-items: center !important; justify-content: center !important; gap: 6px; max-width: 480px; width: 100%; margin: 0 auto !important; text-align: center !important;">
-                                    <div style="font-size: 17px; font-weight: 700; color: #ffffff; letter-spacing: -0.01em; text-align: center !important;">Данная функция требует доработки</div>
-                                    <div style="font-size: 13px; color: rgba(255, 255, 255, 0.6); line-height: 1.55; text-align: center !important;">
+                                    <div style="font-size: 17px; font-weight: 700; color: var(--fxn-text-main); letter-spacing: -0.01em; text-align: center !important;">Данная функция требует доработки</div>
+                                    <div style="font-size: 13px; color: var(--fxn-text-desc); line-height: 1.55; text-align: center !important;">
                                         В настоящее время модуль интеллектуальной конфигурации сообщений дорабатывается и улучшается. В следующей версии расширения он обязательно будет доступен.
                                     </div>
                                 </div>
-                                <div style="display: inline-flex !important; align-items: center !important; justify-content: center !important; gap: 7px; padding: 6px 14px; border-radius: 999px; background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(255, 255, 255, 0.14); color: #ffffff; font-size: 12px; font-weight: 600; letter-spacing: 0.02em; margin: 0 auto !important; align-self: center !important;">
-                                    <span class="material-symbols-rounded" style="font-size: 16px; color: rgba(255, 255, 255, 0.8);">schedule</span>
+                                <div style="display: inline-flex !important; align-items: center !important; justify-content: center !important; gap: 7px; padding: 6px 14px; border-radius: 999px; background: var(--fxn-card-color-hover); border: 1px solid var(--fxn-divider-color); color: var(--fxn-text-main); font-size: 12px; font-weight: 600; letter-spacing: 0.02em; margin: 0 auto !important; align-self: center !important;">
+                                    <span class="material-symbols-rounded" style="font-size: 16px; color: var(--fxn-text-desc);">schedule</span>
                                     <span>В следующей версии обязательно будет доступно</span>
                                 </div>
                             </div>
@@ -1001,6 +1096,23 @@ function createMainPopup() {
                                     <p>Базовые параметры отображения и поведение расширения</p>
                                 </div>
                                 <div class="status-pill on"><span class="material-symbols-rounded">check_circle</span><span>АКТИВНО</span></div>
+                            </div>
+
+                            <div class="fxn-free-gift-banner fxn-free-gift-banner--general" role="region" aria-label="Бесплатный Foxen Premium на 1 месяц">
+                                <div class="fxn-free-gift-icon" aria-hidden="true">
+                                    <span class="material-symbols-rounded">redeem</span>
+                                </div>
+                                <div class="fxn-free-gift-text">
+                                    <div class="fxn-free-gift-title">Foxen Premium на 1 месяц <span class="fxn-free-gift-tag">Бесплатно</span></div>
+                                    <div class="fxn-free-gift-sub">Подпишитесь на канал и группу в @foxenbot — ключ выдаётся сразу</div>
+                                </div>
+                                <div class="fxn-free-gift-actions">
+                                    <button type="button" class="fxn-free-gift-secondary fxn-free-gift-activate-btn">Ввести ключ</button>
+                                    <a href="https://t.me/foxenbot?start=free_premium" target="_blank" rel="noopener noreferrer" class="fxn-free-gift-cta">
+                                        <span>Забрать ключ</span>
+                                        <span class="material-symbols-rounded" aria-hidden="true">arrow_outward</span>
+                                    </a>
+                                </div>
                             </div>
 
                             <div class="section-label">Интерфейс и статистика</div>
@@ -1409,74 +1521,74 @@ function createMainPopup() {
                             </div>
 
                             <!-- БЛОК 1: ПОДДЕРЖКА FOXEN ЧЕРЕЗ PREMIUM (ОДИН РАЗРАБОТЧИК) -->
-                            <div style="border-radius:14px;padding:20px 22px;background:var(--fxn-card-color, rgba(255,255,255,0.03));border:1px solid var(--fxn-card-border, rgba(255,255,255,0.08));box-shadow:0 4px 20px rgba(0,0,0,0.25);margin-bottom:14px;">
-                                <div style="display:flex;align-items:center;gap:6px;font-size:11px;font-weight:600;color:#9ca3af;letter-spacing:0.06em;text-transform:uppercase;margin-bottom:8px;">
-                                    <span class="material-symbols-rounded" style="font-size:15px;color:#9ca3af;">military_tech</span>
+                            <div style="border-radius:14px;padding:20px 22px;background:var(--fxn-card-color);border:1px solid var(--fxn-divider-color);box-shadow:0 4px 20px rgba(0,0,0,0.12);margin-bottom:14px;">
+                                <div style="display:flex;align-items:center;gap:6px;font-size:11px;font-weight:600;color:var(--fxn-text-desc);letter-spacing:0.06em;text-transform:uppercase;margin-bottom:8px;">
+                                    <span class="material-symbols-rounded" style="font-size:15px;color:var(--fxn-text-desc);">military_tech</span>
                                     <span>Foxen Premium</span>
                                 </div>
-                                <div style="font-size:16px;color:#ffffff;font-weight:700;margin-bottom:8px;line-height:1.35;">
+                                <div style="font-size:16px;color:var(--fxn-text-main);font-weight:700;margin-bottom:8px;line-height:1.35;">
                                     Поддержите разработку Foxen подпиской Premium
                                 </div>
-                                <p style="font-size:12.5px;color:#9ca3af;margin-bottom:16px;line-height:1.6;">
-                                    Расширение Foxen создаётся и развивается <b>одним человеком</b> (<a href="https://github.com/SanoSenpay" target="_blank" style="color:#ffffff;text-decoration:underline;text-underline-offset:2px;">SanoSenpai</a>) — в свободное время, без сторонних инвесторов и без навязчивой рекламы. Приобретая <b>Foxen Premium</b>, вы напрямую помогаете мне оплачивать серверную инфраструктуру Cloudflare Workers, инфраструктуру базы данных и токены нейросетей, а взамен получаете доступ ко всем эксклюзивным PRO-возможностям.
+                                <p style="font-size:12.5px;color:var(--fxn-text-desc);margin-bottom:16px;line-height:1.6;">
+                                    Расширение Foxen создаётся и развивается <b>одним человеком</b> (<a href="https://github.com/SanoSenpay" target="_blank" style="color:var(--fxn-text-main);text-decoration:underline;text-underline-offset:2px;">SanoSenpai</a>) — в свободное время, без сторонних инвесторов и без навязчивой рекламы. Приобретая <b>Foxen Premium</b>, вы напрямую помогаете мне оплачивать серверную инфраструктуру Cloudflare Workers, инфраструктуру базы данных и токены нейросетей, а взамен получаете доступ ко всем эксклюзивным PRO-возможностям.
                                 </p>
 
                                 <div class="fxn-support-grid-2" style="display:grid;grid-template-columns:1fr 1fr;gap:10px;width:100%;">
-                                    <a href="https://t.me/FoxenFF_Bot" target="_blank" class="btn btn-solid" style="background:#ffffff;color:#0a0a0a;border:1px solid #ffffff;font-weight:600;padding:10px 14px;justify-content:center;text-align:center;width:100%;box-sizing:border-box;">
-                                        <span class="material-symbols-rounded" style="font-size:18px;margin-right:6px;color:#0a0a0a;">stars</span>Купить ключ за Stars (Telegram)
+                                    <a href="https://foxen.cc/premium" target="_blank" rel="noopener noreferrer" class="btn btn-solid" style="font-weight:600;padding:10px 14px;justify-content:center;text-align:center;width:100%;box-sizing:border-box;">
+                                        <span class="material-symbols-rounded" style="font-size:18px;margin-right:6px;">stars</span>Купить Foxen Premium
                                     </a>
-                                    <a href="https://t.me/FoxenFF" target="_blank" class="btn btn-ghost" style="background:rgba(255,255,255,0.04);color:#ffffff;border:1px solid rgba(255,255,255,0.12);font-weight:500;padding:10px 14px;justify-content:center;text-align:center;width:100%;box-sizing:border-box;">
-                                        <span class="material-symbols-rounded" style="font-size:18px;margin-right:6px;color:#ffffff;">send</span>Telegram-канал Foxen
+                                    <a href="https://t.me/FoxenFF" target="_blank" class="btn btn-ghost" style="font-weight:500;padding:10px 14px;justify-content:center;text-align:center;width:100%;box-sizing:border-box;">
+                                        <span class="material-symbols-rounded" style="font-size:18px;margin-right:6px;">send</span>Telegram-канал Foxen
                                     </a>
                                 </div>
                             </div>
 
                             <!-- БЛОК 2: БЛАГОДАРНОСТЬ XAVIERSDEV И FUNPAY TOOLS PRO -->
-                            <div style="border-radius:14px;padding:20px 22px;background:var(--fxn-card-color, rgba(255,255,255,0.03));border:1px solid var(--fxn-card-border, rgba(255,255,255,0.08));box-shadow:0 4px 20px rgba(0,0,0,0.25);margin-bottom:14px;">
-                                <div style="display:flex;align-items:center;gap:6px;font-size:11px;font-weight:600;color:#9ca3af;letter-spacing:0.06em;text-transform:uppercase;margin-bottom:8px;">
-                                    <span class="material-symbols-rounded" style="font-size:15px;color:#9ca3af;">handshake</span>
+                            <div style="border-radius:14px;padding:20px 22px;background:var(--fxn-card-color);border:1px solid var(--fxn-divider-color);box-shadow:0 4px 20px rgba(0,0,0,0.12);margin-bottom:14px;">
+                                <div style="display:flex;align-items:center;gap:6px;font-size:11px;font-weight:600;color:var(--fxn-text-desc);letter-spacing:0.06em;text-transform:uppercase;margin-bottom:8px;">
+                                    <span class="material-symbols-rounded" style="font-size:15px;color:var(--fxn-text-desc);">handshake</span>
                                     <span>Благодарность оригиналу & XaviersDev</span>
                                 </div>
-                                <div style="font-size:16px;color:#ffffff;font-weight:700;margin-bottom:8px;line-height:1.35;">
+                                <div style="font-size:16px;color:var(--fxn-text-main);font-weight:700;margin-bottom:8px;line-height:1.35;">
                                     Фундамент расширения: FunPay Tools от XaviersDev
                                 </div>
-                                <p style="font-size:12.5px;color:#9ca3af;margin-bottom:12px;line-height:1.6;">
+                                <p style="font-size:12.5px;color:var(--fxn-text-desc);margin-bottom:12px;line-height:1.6;">
                                     Расширение <b>Foxen</b> существует благодаря огромному труду разработчика <b>XaviersDev</b> — создателя оригинального проекта <b>FunPay Tools</b> (лицензия MIT). Именно его идеи, смелость и открытая кодовая база заложили основу для современных инструментов работы на FunPay.
                                 </p>
-                                <div style="font-size:12px;color:#d1d5db;margin-bottom:16px;line-height:1.55;background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.08);border-left:3px solid rgba(255,255,255,0.4);padding:10px 14px;border-radius:8px;">
+                                <div style="font-size:12px;color:var(--fxn-text-main);margin-bottom:16px;line-height:1.55;background:var(--fxn-card-color-hover);border:1px solid var(--fxn-divider-color);border-left:3px solid var(--fxn-accent-fg, var(--fxn-accent));padding:10px 14px;border-radius:8px;">
                                     💡 <b>Как поддержать автора оригинального проекта?</b><br>
                                     Вы можете выразить благодарность <b>XaviersDev</b>, купив подписку <b>FunPay Tools PRO</b> на официальном сайте оригинала или оставив отзыв в Chrome Web Store.
                                 </div>
                                 
                                 <div class="fxn-support-grid-3" style="display:grid;grid-template-columns:repeat(3, 1fr);gap:8px;width:100%;">
-                                    <a href="https://funpay.tools" target="_blank" class="btn btn-solid" style="background:#ffffff;color:#0a0a0a;border:1px solid #ffffff;font-weight:600;padding:9px 6px;font-size:11.5px;justify-content:center;text-align:center;width:100%;box-sizing:border-box;white-space:nowrap;">
-                                        <span class="material-symbols-rounded" style="font-size:16px;margin-right:4px;color:#0a0a0a;">verified</span>FunPay Tools PRO
+                                    <a href="https://funpay.tools" target="_blank" class="btn btn-solid" style="font-weight:600;padding:9px 6px;font-size:11.5px;justify-content:center;text-align:center;width:100%;box-sizing:border-box;white-space:nowrap;">
+                                        <span class="material-symbols-rounded" style="font-size:16px;margin-right:4px;">verified</span>FunPay Tools PRO
                                     </a>
-                                    <a href="https://github.com/XaviersDev/FunPay-Tools" target="_blank" class="btn btn-ghost" style="background:rgba(255,255,255,0.04);color:#ffffff;border:1px solid rgba(255,255,255,0.12);font-weight:500;padding:9px 6px;font-size:11.5px;justify-content:center;text-align:center;width:100%;box-sizing:border-box;white-space:nowrap;">
-                                        <span class="material-symbols-rounded" style="font-size:16px;margin-right:4px;color:#ffffff;">code</span>GitHub XaviersDev
+                                    <a href="https://github.com/XaviersDev/FunPay-Tools" target="_blank" class="btn btn-ghost" style="font-weight:500;padding:9px 6px;font-size:11.5px;justify-content:center;text-align:center;width:100%;box-sizing:border-box;white-space:nowrap;">
+                                        <span class="material-symbols-rounded" style="font-size:16px;margin-right:4px;">code</span>GitHub XaviersDev
                                     </a>
-                                    <a href="https://chromewebstore.google.com/detail/funpay-tools/pibmnjjfpojnakckilflcboodkndkibb/reviews" target="_blank" class="btn btn-ghost" style="background:rgba(255,255,255,0.04);color:#ffffff;border:1px solid rgba(255,255,255,0.12);font-weight:500;padding:9px 6px;font-size:11.5px;justify-content:center;text-align:center;width:100%;box-sizing:border-box;white-space:nowrap;">
-                                        <span class="material-symbols-rounded" style="font-size:16px;margin-right:4px;color:#ffffff;">thumb_up</span>Отзыв в Chrome
+                                    <a href="https://chromewebstore.google.com/detail/funpay-tools/pibmnjjfpojnakckilflcboodkndkibb/reviews" target="_blank" class="btn btn-ghost" style="font-weight:500;padding:9px 6px;font-size:11.5px;justify-content:center;text-align:center;width:100%;box-sizing:border-box;white-space:nowrap;">
+                                        <span class="material-symbols-rounded" style="font-size:16px;margin-right:4px;">thumb_up</span>Отзыв в Chrome
                                     </a>
                                 </div>
                             </div>
 
                             <!-- БЛОК 3: БЕСПЛАТНЫЙ ВКЛАД (ЗВЁЗДЫ И ОТЗЫВЫ) -->
-                            <div style="border-radius:14px;padding:18px 22px;background:var(--fxn-card-color, rgba(255,255,255,0.03));border:1px solid var(--fxn-card-border, rgba(255,255,255,0.08));box-shadow:0 4px 20px rgba(0,0,0,0.25);">
-                                <div style="display:flex;align-items:center;gap:6px;font-size:11px;font-weight:600;color:#9ca3af;letter-spacing:0.06em;text-transform:uppercase;margin-bottom:8px;">
-                                    <span class="material-symbols-rounded" style="font-size:15px;color:#9ca3af;">star</span>
+                            <div style="border-radius:14px;padding:18px 22px;background:var(--fxn-card-color);border:1px solid var(--fxn-divider-color);box-shadow:0 4px 20px rgba(0,0,0,0.12);">
+                                <div style="display:flex;align-items:center;gap:6px;font-size:11px;font-weight:600;color:var(--fxn-text-desc);letter-spacing:0.06em;text-transform:uppercase;margin-bottom:8px;">
+                                    <span class="material-symbols-rounded" style="font-size:15px;color:var(--fxn-text-desc);">star</span>
                                     <span>Бесплатная поддержка</span>
                                 </div>
-                                <div style="font-size:14.5px;color:#ffffff;font-weight:600;margin-bottom:6px;">Понравился Foxen? Уделите минуту!</div>
-                                <p style="font-size:12.5px;color:#9ca3af;margin-bottom:14px;line-height:1.55;">
+                                <div style="font-size:14.5px;color:var(--fxn-text-main);font-weight:600;margin-bottom:6px;">Понравился Foxen? Уделите минуту!</div>
+                                <p style="font-size:12.5px;color:var(--fxn-text-desc);margin-bottom:14px;line-height:1.55;">
                                     Даже без покупки подписки вы можете здорово поддержать меня. Поставьте звёздочку на GitHub или оставьте отзыв в каталоге Mozilla Add-ons — это вдохновляет продолжать разработку и помогает новым продавцам узнать о проекте.
                                 </p>
                                 <div class="fxn-support-grid-2" style="display:grid;grid-template-columns:1fr 1fr;gap:10px;width:100%;">
-                                    <a href="https://addons.mozilla.org/ru/firefox/addon/foxen/" target="_blank" class="btn btn-ghost" style="background:rgba(255,255,255,0.04);color:#ffffff;border:1px solid rgba(255,255,255,0.12);font-weight:500;padding:9px 14px;font-size:12.5px;justify-content:center;text-align:center;width:100%;box-sizing:border-box;">
-                                        <span class="material-symbols-rounded" style="font-size:17px;margin-right:6px;color:#ffffff;">rate_review</span>Отзыв в Mozilla Add-ons
+                                    <a href="https://addons.mozilla.org/ru/firefox/addon/foxen/" target="_blank" class="btn btn-ghost" style="font-weight:500;padding:9px 14px;font-size:12.5px;justify-content:center;text-align:center;width:100%;box-sizing:border-box;">
+                                        <span class="material-symbols-rounded" style="font-size:17px;margin-right:6px;">rate_review</span>Отзыв в Mozilla Add-ons
                                     </a>
-                                    <a href="https://github.com/SanoSenpay/Foxen" target="_blank" class="btn btn-ghost" style="background:rgba(255,255,255,0.04);color:#ffffff;border:1px solid rgba(255,255,255,0.12);font-weight:500;padding:9px 14px;font-size:12.5px;justify-content:center;text-align:center;width:100%;box-sizing:border-box;">
-                                        <span class="material-symbols-rounded" style="font-size:17px;margin-right:6px;color:#ffffff;">star</span>Звезда на GitHub
+                                    <a href="https://github.com/SanoSenpay/Foxen" target="_blank" class="btn btn-ghost" style="font-weight:500;padding:9px 14px;font-size:12.5px;justify-content:center;text-align:center;width:100%;box-sizing:border-box;">
+                                        <span class="material-symbols-rounded" style="font-size:17px;margin-right:6px;">star</span>Звезда на GitHub
                                     </a>
                                 </div>
                             </div>
@@ -1528,6 +1640,14 @@ function createMainPopup() {
                                         <div class="row-sub">Нажмите для выбора категорий для поднятия</div>
                                     </div>
                                     <button id="configureSelectiveBumpBtn" class="btn btn-ghost" type="button">Выбрать...</button>
+                                </div>
+                                <div class="row" id="fxnExcludeBumpRow">
+                                    <div class="row-icon"><span class="material-symbols-rounded">block</span></div>
+                                    <div class="row-text">
+                                        <div class="row-title">Исключить категории из поднятия <span id="fxnBumpExcludedCount" style="font-size:11px;font-weight:600;color:var(--fxn-text-desc);margin-left:6px;"></span></div>
+                                        <div class="row-sub">Выберите категории, которые НЕ нужно поднимать при авто-поднятии</div>
+                                    </div>
+                                    <button id="configureExcludedBumpBtn" class="btn btn-ghost" type="button">Исключить...</button>
                                 </div>
                                 <div class="row">
                                     <div class="row-icon"><span class="material-symbols-rounded">bolt</span></div>
@@ -1854,7 +1974,75 @@ function createMainPopup() {
                                         <span>Открыть</span>
                                     </button>
                                 </div>
+                                <div class="row">
+                                    <div class="row-icon"><span class="material-symbols-rounded">play_circle</span></div>
+                                    <div class="row-text">
+                                        <div class="row-title">Включение неактивных лотов</div>
+                                        <div class="row-sub">Просканировать выключенные лоты во всех категориях и выбрать, какие включить</div>
+                                    </div>
+                                    <button id="fp-activate-all-inactive-btn" class="btn btn-ghost btn-sm" type="button" style="display:flex;align-items:center;gap:6px;white-space:nowrap;flex-shrink:0;">
+                                        <span class="material-symbols-rounded" style="font-size:16px;">checklist</span>
+                                        <span>Выбрать</span>
+                                    </button>
+                                </div>
                             </div>
+                        </div>
+                    </section>
+
+                    <!-- PANEL: ИИ-АУДИТ ЛОТОВ (AI_AUDIT) -->
+                    <section class="panel foxen-page-content" id="ai_audit" data-page="ai_audit">
+                        <div class="panel-body">
+                            <div class="panel-header">
+                                <div class="panel-icon"><span class="material-symbols-rounded">search_insights</span></div>
+                                <div>
+                                    <div class="crumb">Торговля & Лоты</div>
+                                    <h1>Аудит всех лотов</h1>
+                                    <p>Полная проверка названий, цен, структуры каталога и отзывов с конкретными рекомендациями</p>
+                                </div>
+                            </div>
+
+                            <div id="fp-audit-start-wrap">
+                                <div class="group" style="padding:18px 20px;margin-bottom:14px;">
+                                    <div style="font-size:13.5px;color:var(--fxn-text-main);font-weight:600;margin-bottom:6px;">Автоматическая проверка всех ваших лотов</div>
+                                    <p style="font-size:12.5px;color:var(--fxn-text-desc);margin:0 0 14px;line-height:1.55;">
+                                        Foxen просканирует все ваши предложения и последние 30 отзывов, проверит дубли, информативность названий, аномалии цен и подготовит практические рекомендации с помощью ИИ.
+                                    </p>
+                                    <div style="display:flex;gap:10px;flex-wrap:wrap;">
+                                        <button id="fp-audit-quick-btn" class="btn btn-solid" type="button" style="flex:1;min-width:220px;justify-content:center;padding:11px 16px;">
+                                            <span class="material-symbols-rounded" style="font-size:18px;margin-right:6px;">fact_check</span>
+                                            <span>Запустить полный аудит всех лотов</span>
+                                        </button>
+                                        <button id="fp-audit-start-btn" class="btn btn-ghost" type="button" style="justify-content:center;padding:11px 16px;">
+                                            <span class="material-symbols-rounded" style="font-size:18px;margin-right:6px;">chat</span>
+                                            <span>Интерактивный аудит с вопросами</span>
+                                        </button>
+                                    </div>
+                                    <p id="fp-audit-cooldown-msg" style="display:none;text-align:center;font-size:12px;color:var(--fxn-text-desc);margin:10px 0 0;"></p>
+                                </div>
+                                <div id="fp-audit-saved-wrap"></div>
+                            </div>
+
+                            <div id="fp-audit-loading" class="group" style="display:none;padding:28px 20px;text-align:center;font-size:13px;color:var(--fxn-text-desc);white-space:pre-line;line-height:1.7;"></div>
+
+                            <div id="fp-audit-survey" class="group" style="display:none;padding:18px 20px;">
+                                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+                                    <span id="fp-audit-q-num" style="font-size:12px;font-weight:600;color:var(--fxn-text-desc);">Вопрос 1</span>
+                                </div>
+                                <div style="height:6px;background:var(--fxn-divider-color,rgba(255,255,255,0.1));border-radius:4px;overflow:hidden;margin-bottom:16px;">
+                                    <div id="fp-audit-progress-bar" style="height:100%;width:0%;background:var(--fxn-accent,#c026d3);transition:width 0.2s ease;"></div>
+                                </div>
+                                <div id="fp-audit-q-container" style="margin-bottom:16px;"></div>
+                                <div style="display:flex;gap:10px;justify-content:space-between;">
+                                    <button id="fp-audit-prev-btn" class="btn btn-ghost" type="button">← Назад</button>
+                                    <button id="fp-audit-next-btn" class="btn btn-solid" type="button">Далее →</button>
+                                </div>
+                            </div>
+
+                            <div id="fp-audit-processing" class="group" style="display:none;padding:28px 20px;text-align:center;font-size:13px;color:var(--fxn-text-desc);line-height:1.6;">
+                                Формируем персональные рекомендации на основе ваших лотов и ответов...
+                            </div>
+
+                            <div id="fp-audit-results" style="display:none;"></div>
                         </div>
                     </section>
 
@@ -1959,7 +2147,7 @@ function createMainPopup() {
 
                                 <div>
                                     <label class="field-label">Модель (опционально)</label>
-                                    <input type="text" id="fxnAIModel" class="fxn-input" placeholder="gemini-2.5-flash (авто-каскад при лимитах)" style="width:100%;">
+                                    <input type="text" id="fxnAIModel" class="fxn-input" placeholder="gemini-helium (авто-каскад при лимитах)" style="width:100%;">
                                     <div id="fxnAIModelHint" style="font-size:11.5px;color:var(--fxn-text-desc);margin-top:4px;"></div>
                                 </div>
 
@@ -2153,24 +2341,24 @@ function createMainPopup() {
                                     <h1>Тикеты FunPay</h1>
                                     <p>Управление обращениями в техподдержку FunPay и авто-подтверждение сделок</p>
                                 </div>
-                                <div class="status-pill" style="color: #ffffff; border-color: rgba(255, 255, 255, 0.22); background: rgba(255, 255, 255, 0.06);">
-                                    <span class="material-symbols-rounded" style="font-size: 14px; color: #ffffff;">construction</span>
+                                <div class="status-pill" style="color: var(--fxn-text-main); border-color: var(--fxn-divider-color); background: var(--fxn-card-color);">
+                                    <span class="material-symbols-rounded" style="font-size: 14px; color: var(--fxn-text-main);">construction</span>
                                     <span>В РАЗРАБОТКЕ</span>
                                 </div>
                             </div>
 
-                                                        <div class="group fxn-empty-dev-card" style="padding: 48px 24px; text-align: center; display: flex !important; flex-direction: column !important; align-items: center !important; justify-content: center !important; gap: 16px; background: rgba(255, 255, 255, 0.02); border: 1px dashed rgba(255, 255, 255, 0.16); border-radius: 16px; width: 100%; box-sizing: border-box;">
-                                <div style="width: 64px; height: 64px; border-radius: 18px; background: rgba(255, 255, 255, 0.06); border: 1px solid rgba(255, 255, 255, 0.16); display: flex !important; align-items: center !important; justify-content: center !important; color: #ffffff; box-shadow: 0 0 24px rgba(255, 255, 255, 0.05); margin: 0 auto !important; align-self: center !important;">
-                                    <span class="material-symbols-rounded" style="font-size: 32px; color: #ffffff; display: flex; align-items: center; justify-content: center;">construction</span>
+                            <div class="group fxn-empty-dev-card" style="padding: 48px 24px; text-align: center; display: flex !important; flex-direction: column !important; align-items: center !important; justify-content: center !important; gap: 16px; background: var(--fxn-card-color); border: 1px dashed var(--fxn-divider-color); border-radius: 16px; width: 100%; box-sizing: border-box;">
+                                <div style="width: 64px; height: 64px; border-radius: 18px; background: var(--fxn-card-color-hover); border: 1px solid var(--fxn-divider-color); display: flex !important; align-items: center !important; justify-content: center !important; color: var(--fxn-text-main); margin: 0 auto !important; align-self: center !important;">
+                                    <span class="material-symbols-rounded" style="font-size: 32px; color: var(--fxn-text-main); display: flex; align-items: center; justify-content: center;">construction</span>
                                 </div>
                                 <div style="display: flex !important; flex-direction: column !important; align-items: center !important; justify-content: center !important; gap: 6px; max-width: 480px; width: 100%; margin: 0 auto !important; text-align: center !important;">
-                                    <div style="font-size: 17px; font-weight: 700; color: #ffffff; letter-spacing: -0.01em; text-align: center !important;">Временно недоступно: находится в разработке</div>
-                                    <div style="font-size: 13px; color: rgba(255, 255, 255, 0.6); line-height: 1.55; text-align: center !important;">
+                                    <div style="font-size: 17px; font-weight: 700; color: var(--fxn-text-main); letter-spacing: -0.01em; text-align: center !important;">Временно недоступно: находится в разработке</div>
+                                    <div style="font-size: 13px; color: var(--fxn-text-desc); line-height: 1.55; text-align: center !important;">
                                         Мы полностью обновляем модуль тикетов FunPay, систему авто-подтверждения сделок и интеграцию со службой поддержки.
                                     </div>
                                 </div>
-                                <div style="display: inline-flex !important; align-items: center !important; justify-content: center !important; gap: 7px; padding: 6px 14px; border-radius: 999px; background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(255, 255, 255, 0.14); color: #ffffff; font-size: 12px; font-weight: 600; letter-spacing: 0.02em; margin: 0 auto !important; align-self: center !important;">
-                                    <span class="material-symbols-rounded" style="font-size: 16px; color: rgba(255, 255, 255, 0.8);">schedule</span>
+                                <div style="display: inline-flex !important; align-items: center !important; justify-content: center !important; gap: 7px; padding: 6px 14px; border-radius: 999px; background: var(--fxn-card-color-hover); border: 1px solid var(--fxn-divider-color); color: var(--fxn-text-main); font-size: 12px; font-weight: 600; letter-spacing: 0.02em; margin: 0 auto !important; align-self: center !important;">
+                                    <span class="material-symbols-rounded" style="font-size: 16px; color: var(--fxn-text-desc);">schedule</span>
                                     <span>Скоро появится в следующем обновлении</span>
                                 </div>
                             </div>
@@ -2523,21 +2711,32 @@ function createMainPopup() {
                     <!-- PANEL: КОПИЛКИ (PIGGY_BANKS) -->
                     <section class="panel foxen-page-content" id="piggy_banks" data-page="piggy_banks">
                         <div class="panel-body">
-                            <div class="panel-header">
+                            <div class="panel-header fxn-pb-header">
                                 <div class="panel-icon"><span class="material-symbols-rounded">savings</span></div>
-                                <div>
+                                <div class="fxn-pb-header-text">
                                     <div class="crumb">Финансы & Расчёты</div>
                                     <h1>Финансовые копилки</h1>
                                     <p>Отслеживайте накопления на цели прямо от вашего баланса FunPay</p>
                                 </div>
+                                <button id="create-piggy-bank-btn" class="fxn-pb-create-btn" type="button">
+                                    <span class="material-symbols-rounded" aria-hidden="true">add</span>
+                                    <span>Новая копилка</span>
+                                </button>
                             </div>
 
-                            <div class="group" style="padding:16px;margin-bottom:16px;">
-                                <button id="create-piggy-bank-btn" class="btn btn-solid" type="button" style="width:100%;padding:11px;"><span class="material-symbols-rounded">add</span>Создать новую копилку</button>
+                            <div class="fxn-pb-summary">
+                                <div class="fxn-pb-summary-item">
+                                    <span class="material-symbols-rounded" aria-hidden="true">account_balance_wallet</span>
+                                    <span class="fxn-pb-summary-label">Баланс FunPay</span>
+                                    <strong id="fxnPbBalanceVal">0 ₽</strong>
+                                </div>
+                                <div class="fxn-pb-summary-item is-right">
+                                    <span id="fxnPbCountVal">0 целей</span>
+                                </div>
                             </div>
 
                             <div class="section-label">Ваши копилки</div>
-                            <div id="piggy-banks-list-container" style="display:flex;flex-direction:column;gap:10px;"></div>
+                            <div id="piggy-banks-list-container" class="fxn-pb-list"></div>
                         </div>
                     </section>
 
@@ -3085,7 +3284,7 @@ function createMainPopup() {
                                         </div>
                                     </button>
 
-                                    <button id="shareThemeBtn" class="fxn-theme-action-btn" type="button" title="Поделиться темой в каталоге Foxen (web.foxen.site)">
+                                    <button id="shareThemeBtn" class="fxn-theme-action-btn" type="button" title="Поделиться темой в каталоге Foxen (foxen.cc)">
                                         <div class="fxn-theme-action-icon share">
                                             <span class="material-symbols-rounded">share</span>
                                         </div>
@@ -3209,25 +3408,81 @@ function createMainPopup() {
                                             <option value="sakura">🌸 Лепестки сакуры (Sakura)</option>
                                             <option value="rain">💧 Освежающий дождь (Rain)</option>
                                             <option value="autumn">🍂 Осенний листопад (Autumn Leaves)</option>
-                                            <option value="stardust">✨ Звездная пыль (Stardust)</option>
+                                            <option value="fireflies">✨ Светлячки (Fireflies)</option>
+                                            <option value="embers">🔥 Искры и пепел (Embers)</option>
+                                            <option value="stardust">🌠 Звездная пыль и метеоры (Stardust)</option>
                                             <option value="bubbles">🫧 Подводные пузырьки (Bubbles)</option>
                                         </select>
+                                    </div>
+                                    <div>
+                                        <label class="field-label">Интенсивность</label>
+                                        <div id="foxenParticleIntensityGroup" class="fxn-particle-pills"></div>
+                                    </div>
+                                    <div id="foxenParticleStyleWrap" style="display:none;">
+                                        <label class="field-label">Палитра</label>
+                                        <div id="foxenParticleStyleGroup" class="fxn-particle-pills"></div>
                                     </div>
                                     <div class="settings-grid" style="margin-bottom:0;border:none;padding:0;background:transparent;">
                                         <div>
                                             <div style="display:flex;justify-content:space-between;margin-bottom:6px;">
-                                                <label class="field-label" style="margin:0;">Количество частиц</label>
+                                                <label class="field-label" style="margin:0;">Плотность</label>
                                                 <span class="slider-value" id="foxenParticleCountValue">40</span>
                                             </div>
-                                            <input type="range" id="foxenParticleCount" min="10" max="120" step="5" value="40">
+                                            <input type="range" id="foxenParticleCount" min="20" max="320" step="5" value="40">
                                         </div>
                                         <div>
                                             <div style="display:flex;justify-content:space-between;margin-bottom:6px;">
-                                                <label class="field-label" style="margin:0;">Скорость движения</label>
+                                                <label class="field-label" style="margin:0;">Ветер / Поток</label>
+                                                <span class="slider-value" id="foxenParticleWindValue">0.4</span>
+                                            </div>
+                                            <input type="range" id="foxenParticleWind" min="-2.0" max="2.0" step="0.1" value="0.4">
+                                        </div>
+                                        <div>
+                                            <div style="display:flex;justify-content:space-between;margin-bottom:6px;">
+                                                <label class="field-label" style="margin:0;">Скорость</label>
                                                 <span class="slider-value" id="foxenParticleSpeedValue">1.0x</span>
                                             </div>
                                             <input type="range" id="foxenParticleSpeed" min="0.2" max="3.0" step="0.1" value="1.0">
                                         </div>
+                                        <div>
+                                            <div style="display:flex;justify-content:space-between;margin-bottom:6px;">
+                                                <label class="field-label" style="margin:0;">Боке и свечение</label>
+                                                <span class="slider-value" id="foxenParticleBokehValue">75%</span>
+                                            </div>
+                                            <input type="range" id="foxenParticleBokeh" min="0" max="100" step="5" value="75">
+                                        </div>
+                                        <div>
+                                            <div style="display:flex;justify-content:space-between;margin-bottom:6px;">
+                                                <label class="field-label" style="margin:0;">Размер частиц</label>
+                                                <span class="slider-value" id="foxenParticleScaleValue">1.0x</span>
+                                            </div>
+                                            <input type="range" id="foxenParticleScale" min="0.5" max="2.0" step="0.1" value="1.0">
+                                        </div>
+                                        <div>
+                                            <div style="display:flex;justify-content:space-between;margin-bottom:6px;">
+                                                <label class="field-label" style="margin:0;">Прозрачность</label>
+                                                <span class="slider-value" id="foxenParticleOpacityValue">90%</span>
+                                            </div>
+                                            <input type="range" id="foxenParticleOpacity" min="20" max="100" step="5" value="90">
+                                        </div>
+                                    </div>
+                                    <div style="display:flex;flex-direction:column;gap:8px;padding-top:6px;border-top:1px solid var(--fxn-divider-color);">
+                                        <div class="fxn-particle-toggle-row">
+                                            <span>Параллакс камеры</span>
+                                            <button class="switch on" id="foxenParticleParallax" data-toggle type="button" role="switch" aria-checked="true"></button>
+                                        </div>
+                                        <div class="fxn-particle-toggle-row">
+                                            <span id="foxenParticleExtraLabel">Кристаллы льда</span>
+                                            <button class="switch on" id="foxenParticleExtra" data-toggle type="button" role="switch" aria-checked="true"></button>
+                                        </div>
+                                        <div class="fxn-particle-toggle-row">
+                                            <span>Реакция на курсор и клики</span>
+                                            <button class="switch on" id="foxenParticleInteractive" data-toggle type="button" role="switch" aria-checked="true"></button>
+                                        </div>
+                                    </div>
+                                    <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding-top:4px;">
+                                        <span style="font-size:11.5px;color:var(--fxn-text-desc);">Клик по странице создаёт порыв / рябь / метеор</span>
+                                        <button type="button" class="btn btn-ghost btn-sm" id="foxenParticleResetBtn">Сбросить</button>
                                     </div>
                                 </div>
                             </div>
@@ -3544,7 +3799,7 @@ function createMainPopup() {
         btn.addEventListener('click', () => {
             popup.classList.remove('active');
             popup.classList.remove('mobile-sidebar-open');
-            document.body.classList.remove('fxn-popup-open');
+            document.body.classList.remove('fxn-popup-open', 'fxn-popup-transparent-open');
             if (typeof window.closeFoxenMenuSettings === 'function') {
                 window.closeFoxenMenuSettings();
             }
@@ -3561,7 +3816,7 @@ function createMainPopup() {
         if (e.target === popup || e.target?.classList?.contains('scrim')) {
             popup.classList.remove('active');
             popup.classList.remove('mobile-sidebar-open');
-            document.body.classList.remove('fxn-popup-open');
+            document.body.classList.remove('fxn-popup-open', 'fxn-popup-transparent-open');
             if (typeof window.closeFoxenMenuSettings === 'function') {
                 window.closeFoxenMenuSettings();
             }
@@ -3573,6 +3828,67 @@ function createMainPopup() {
             }
         }
     });
+
+    // Apply cached theme, blur, geometry, and last active panel synchronously before first paint
+    const preWinEl = popup.querySelector('.window');
+    let cachedTheme = null;
+    let cachedBlurRaw = null;
+    let cachedPage = null;
+    try {
+        cachedTheme = localStorage.getItem('foxen_popup_theme') ?? sessionStorage.getItem('foxen_popup_theme');
+        cachedBlurRaw = localStorage.getItem('foxen_glass_blur') ?? sessionStorage.getItem('foxen_glass_blur');
+        cachedPage = localStorage.getItem('foxen_last_active_page') ?? sessionStorage.getItem('foxen_last_active_page');
+    } catch (_) {}
+    if (!cachedTheme) {
+        const attrTheme = document.documentElement?.getAttribute('data-fxn-popup-theme');
+        if (attrTheme === 'light' || attrTheme === 'dark' || attrTheme === 'transparent') {
+            cachedTheme = attrTheme;
+        }
+    }
+    if (preWinEl && cachedTheme) {
+        const isLight = cachedTheme === 'light';
+        const isTransparent = cachedTheme === 'transparent';
+        preWinEl.classList.toggle('light-theme', isLight);
+        preWinEl.classList.toggle('transparent-theme', isTransparent);
+        popup.classList.toggle('light-theme', isLight);
+        popup.classList.toggle('fxn-menu-transparent', isTransparent);
+        const parsedBlur = parseInt(cachedBlurRaw, 10);
+        const blurVal = Number.isFinite(parsedBlur) ? Math.min(24, Math.max(0, parsedBlur)) : 16;
+        popup.classList.toggle('fxn-menu-blur', isTransparent && blurVal > 0);
+        preWinEl.style.setProperty('--fxn-glass-blur', `${blurVal}px`);
+        popup.style.setProperty('--fxn-glass-blur', `${blurVal}px`);
+        popup.style.setProperty('--fxn-menu-blur', `${blurVal}px`);
+        const preLogo = popup.querySelector('.brand-logo');
+        if (preLogo) preLogo.src = getFoxenLogoUrl(isLight);
+    }
+    const cachedGeo = readCachedPopupGeometry();
+    if (preWinEl && cachedGeo) {
+        applyFoxenPopupGeometry(preWinEl, cachedGeo, { suppressTransition: true });
+    }
+    if (cachedPage) {
+        const initialPanel = popup.querySelector('#' + cachedPage) || popup.querySelector(`[data-page="${cachedPage}"]`);
+        if (initialPanel) {
+            popup.querySelectorAll('.panel.active').forEach(p => p.classList.remove('active'));
+            popup.querySelectorAll('.nav-subitem.active').forEach(i => i.classList.remove('active'));
+            popup.querySelectorAll('.nav-group.open').forEach(g => g.classList.remove('open'));
+            initialPanel.classList.add('active');
+            const initialSub = popup.querySelector(`.nav-subitem[data-target="${cachedPage}"]`);
+            if (initialSub) {
+                initialSub.classList.add('active');
+                initialSub.closest('.nav-group')?.classList.add('open');
+                const rawText = initialSub.textContent.trim().replace(/^●\s*/, '').replace(/DEV$/, '').trim();
+                const tbTitle = popup.querySelector('#fxnTitlebarTitle') || popup.querySelector('.titlebar-title');
+                if (tbTitle && rawText) {
+                    tbTitle.textContent = `FOXEN v${extVersion} • ${rawText}`;
+                }
+            } else if (cachedPage === 'profile') {
+                const accountWidget = popup.querySelector('#fxnSidebarAccountWidget');
+                if (accountWidget) accountWidget.classList.add('active');
+                const tbTitle = popup.querySelector('#fxnTitlebarTitle') || popup.querySelector('.titlebar-title');
+                if (tbTitle) tbTitle.textContent = `FOXEN v${extVersion} • Профиль`;
+            }
+        }
+    }
 
     initMainPopupEvents(popup);
     return popup;
@@ -3629,29 +3945,111 @@ function initMainPopupEvents(popup) {
         }
     };
 
+    // WCAG contrast token calculator for dynamic accent colors (prevents black-on-dark & white-on-light merges)
+    const computeFoxenAccentTokens = (hexInput) => {
+        let hex = String(hexInput || '#c026d3').trim();
+        if (/^#?[0-9a-f]{3}$/i.test(hex)) {
+            const h = hex.replace('#', '');
+            hex = '#' + h[0] + h[0] + h[1] + h[1] + h[2] + h[2];
+        } else if (/^[0-9a-f]{6}$/i.test(hex)) {
+            hex = '#' + hex;
+        } else if (!/^#[0-9a-f]{6}$/i.test(hex)) {
+            hex = '#c026d3';
+        }
+        const r = parseInt(hex.slice(1, 3), 16);
+        const g = parseInt(hex.slice(3, 5), 16);
+        const b = parseInt(hex.slice(5, 7), 16);
+        const toLin = (v) => {
+            const c = v / 255;
+            return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+        };
+        const lum = (rr, gg, bb) => 0.2126 * toLin(rr) + 0.7152 * toLin(gg) + 0.0722 * toLin(bb);
+        const ratio = (l1, l2) => (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+        const toHex = (rr, gg, bb) => '#' + [rr, gg, bb].map(v => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0')).join('');
+        const mixToward = (targetRgb, bgLum, minRatio) => {
+            if (ratio(lum(r, g, b), bgLum) >= minRatio) return hex;
+            for (let step = 1; step <= 20; step++) {
+                const t = step / 20;
+                const nr = r + (targetRgb[0] - r) * t;
+                const ng = g + (targetRgb[1] - g) * t;
+                const nb = b + (targetRgb[2] - b) * t;
+                if (ratio(lum(nr, ng, nb), bgLum) >= minRatio) return toHex(nr, ng, nb);
+            }
+            return toHex(targetRgb[0], targetRgb[1], targetRgb[2]);
+        };
+
+        const L = lum(r, g, b);
+        const accentOn = L > 0.35 ? '#0a0a0c' : '#ffffff';
+        const fgDark = mixToward([244, 244, 245], lum(20, 20, 20), 4.8);
+        const fgLight = mixToward([17, 17, 19], lum(255, 255, 255), 4.8);
+        const surfaceDark = L < 0.05 ? '#27272c' : hex;
+        const borderDark = L < 0.05 ? 'rgba(255, 255, 255, 0.34)' : hex;
+        const surfaceLight = L > 0.85 ? '#e4e4e7' : hex;
+        const borderLight = L > 0.85 ? 'rgba(0, 0, 0, 0.28)' : hex;
+        const softDark = L < 0.10 ? 'rgba(255, 255, 255, 0.12)' : `rgba(${r}, ${g}, ${b}, 0.18)`;
+        const softLight = L > 0.75 ? 'rgba(0, 0, 0, 0.08)' : `rgba(${r}, ${g}, ${b}, 0.12)`;
+
+        return { hex, luminance: L, accentOn, fgDark, fgLight, surfaceDark, borderDark, surfaceLight, borderLight, softDark, softLight };
+    };
+
+    const applyFoxenAccentColor = (hexInput, isLightOverride) => {
+        const tokens = computeFoxenAccentTokens(hexInput);
+        const isLightTheme = isLightOverride !== undefined
+            ? !!isLightOverride
+            : (windowEl?.classList?.contains('light-theme') || document.documentElement?.getAttribute('data-fxn-popup-theme') === 'light');
+        const targets = [document.documentElement, popup, windowEl].filter(Boolean);
+        targets.forEach(el => {
+            el.style.setProperty('--fxn-accent', tokens.hex);
+            el.style.setProperty('--fxn-active', tokens.hex);
+            el.style.setProperty('--fxn-accent-on', tokens.accentOn);
+            el.style.setProperty('--fxn-accent-fg', isLightTheme ? tokens.fgLight : tokens.fgDark);
+            el.style.setProperty('--fxn-accent-surface', isLightTheme ? tokens.surfaceLight : tokens.surfaceDark);
+            el.style.setProperty('--fxn-accent-border', isLightTheme ? tokens.borderLight : tokens.borderDark);
+            el.style.setProperty('--fxn-accent-soft', isLightTheme ? tokens.softLight : tokens.softDark);
+        });
+        document.documentElement.style.setProperty('--fxn-btn-color', tokens.hex);
+        const headerBtn = document.getElementById('foxenButton');
+        if (headerBtn) {
+            const isLightPage = document.documentElement?.classList?.contains('fxn-theme-light')
+                || document.documentElement?.classList?.contains('fxn-custom-theme-off');
+            const btnFg = (!isLightPage && tokens.luminance < 0.06) ? tokens.fgDark : tokens.hex;
+            headerBtn.style.setProperty('color', btnFg, 'important');
+        }
+        return tokens;
+    };
+
+    if (typeof window !== 'undefined') {
+        window.__fxnComputeAccentTokens = computeFoxenAccentTokens;
+        window.__fxnApplyAccentColor = applyFoxenAccentColor;
+    }
+
     // Unified Popup Theme switcher (Dark / Light / Transparent)
     const applyPopupTheme = (theme) => {
         if (!windowEl) return;
-        windowEl.classList.remove('light-theme', 'transparent-theme');
-        popup.classList.remove('light-theme', 'fxn-menu-transparent', 'fxn-menu-blur');
+        const isLight = theme === 'light';
+        const isTransparent = theme === 'transparent';
+        windowEl.classList.toggle('light-theme', isLight);
+        windowEl.classList.toggle('transparent-theme', isTransparent);
+        popup.classList.toggle('light-theme', isLight);
+        popup.classList.toggle('fxn-menu-transparent', isTransparent);
 
-        const blurVal = window.__foxenGlassBlur || 16;
+        const rawBlur = window.__foxenGlassBlur;
+        const parsedBlur = parseInt(rawBlur, 10);
+        const blurVal = Number.isFinite(parsedBlur) ? Math.min(24, Math.max(0, parsedBlur)) : 16;
+        popup.classList.toggle('fxn-menu-blur', isTransparent && blurVal > 0);
         windowEl.style.setProperty('--fxn-glass-blur', `${blurVal}px`);
         popup.style.setProperty('--fxn-glass-blur', `${blurVal}px`);
         popup.style.setProperty('--fxn-menu-blur', `${blurVal}px`);
+        document.documentElement.style.setProperty('--fxn-glass-blur', `${blurVal}px`);
 
         const transpSw = popup.querySelector('#fxnMenuTransparentEnabled');
         const transpControls = popup.querySelector('#fxnMenuTransparentControls');
 
-        if (theme === 'light') {
-            windowEl.classList.add('light-theme');
-            popup.classList.add('light-theme');
+        if (isLight) {
             updateLogoTheme(true);
             if (transpSw) transpSw.classList.remove('on');
             if (transpControls) transpControls.style.display = 'none';
-        } else if (theme === 'transparent') {
-            windowEl.classList.add('transparent-theme');
-            popup.classList.add('fxn-menu-transparent', 'fxn-menu-blur');
+        } else if (isTransparent) {
             updateLogoTheme(false);
             if (transpSw) transpSw.classList.add('on');
             if (transpControls) transpControls.style.display = 'flex';
@@ -3669,6 +4067,17 @@ function initMainPopupEvents(popup) {
             root.classList.toggle('fxn-popup-theme-dark', theme === 'dark');
             root.classList.toggle('fxn-popup-theme-transparent', theme === 'transparent');
         }
+        try {
+            localStorage.setItem('foxen_popup_theme', theme);
+            sessionStorage.setItem('foxen_popup_theme', theme);
+        } catch (_) {}
+        document.body?.classList.toggle('fxn-popup-open', popup.classList.contains('active'));
+        document.body?.classList.toggle('fxn-popup-transparent-open', isTransparent && popup.classList.contains('active'));
+
+        const activeAccent = window.__foxenAccentColor
+            || (function() { try { return localStorage.getItem('foxen_accent_color') || sessionStorage.getItem('foxen_accent_color'); } catch (_) { return null; } })()
+            || '#c026d3';
+        applyFoxenAccentColor(activeAccent, isLight);
 
         const profileModal = popup.querySelector('#fxnSidebarProfileModal');
         if (profileModal) {
@@ -3682,13 +4091,38 @@ function initMainPopupEvents(popup) {
         }
     };
 
+    // Keep body.fxn-popup-open & body.fxn-popup-transparent-open synced whenever popup/window/root classes change
+    const syncPopupBodyClasses = () => {
+        const isOpen = popup.classList.contains('active');
+        const isTransp = popup.classList.contains('fxn-menu-transparent')
+            || popup.classList.contains('fxn-menu-blur')
+            || !!windowEl?.classList.contains('transparent-theme')
+            || !!windowEl?.classList.contains('glass-mode')
+            || document.documentElement.classList.contains('fxn-popup-theme-transparent')
+            || document.documentElement.getAttribute('data-fxn-popup-theme') === 'transparent';
+        document.body?.classList.toggle('fxn-popup-open', isOpen);
+        document.body?.classList.toggle('fxn-popup-transparent-open', isOpen && isTransp);
+    };
+    try {
+        const popupActiveObs = new MutationObserver(syncPopupBodyClasses);
+        popupActiveObs.observe(popup, { attributes: true, attributeFilter: ['class'] });
+        if (windowEl) {
+            popupActiveObs.observe(windowEl, { attributes: true, attributeFilter: ['class'] });
+        }
+        popupActiveObs.observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'data-fxn-popup-theme'] });
+        syncPopupBodyClasses();
+    } catch (_) {}
+
     // Restore saved Popup Theme (Dark/Light/Transparent), Glassmorphism Blur, Scrim & Accent Color
     try {
         const storage = (typeof browser !== 'undefined' ? browser : chrome).storage;
         if (storage && storage.local) {
-            storage.local.get(['foxenPopupTheme', 'foxenAccentColor', 'foxenGlassBlur', 'foxenScrimEnabled', 'fxnScrimEnabled', 'foxenTheme'], (res) => {
-                if (res?.foxenGlassBlur) {
-                    window.__foxenGlassBlur = parseInt(res.foxenGlassBlur, 10);
+            Promise.resolve(storage.local.get(['foxenPopupTheme', 'foxenAccentColor', 'foxenGlassBlur', 'foxenScrimEnabled', 'fxnScrimEnabled', 'foxenTheme'])).then((res) => {
+                const storedBlur = res?.foxenGlassBlur ?? res?.foxenTheme?.menuBlur;
+                if (storedBlur !== undefined && storedBlur !== null && !isNaN(parseInt(storedBlur, 10))) {
+                    window.__foxenGlassBlur = Math.min(24, Math.max(0, parseInt(storedBlur, 10)));
+                } else if (window.__foxenGlassBlur === undefined) {
+                    window.__foxenGlassBlur = 16;
                 }
                 const savedTheme = res?.foxenPopupTheme || (res?.foxenTheme?.menuTransparent ? 'transparent' : null);
                 if (savedTheme) {
@@ -3709,23 +4143,9 @@ function initMainPopupEvents(popup) {
                 if (col) {
                     window.__foxenAccentColor = col;
                     window.__fptUserAccent = col;
-                    if (windowEl) {
-                        windowEl.style.setProperty('--fxn-active', col);
-                        windowEl.style.setProperty('--fxn-accent', col);
-                    }
-                    if (popup) {
-                        popup.style.setProperty('--fxn-active', col);
-                        popup.style.setProperty('--fxn-accent', col);
-                    }
-                    document.documentElement.style.setProperty('--fxn-active', col);
-                    document.documentElement.style.setProperty('--fxn-accent', col);
-                    document.documentElement.style.setProperty('--fxn-btn-color', col);
-                    const headerBtn = document.getElementById('foxenButton');
-                    if (headerBtn) {
-                        headerBtn.style.setProperty('color', col, 'important');
-                    }
+                    applyFoxenAccentColor(col);
                 }
-            });
+            }).catch(() => {});
         }
     } catch (_) {}
 
@@ -3747,39 +4167,32 @@ function initMainPopupEvents(popup) {
         } else {
             const storage = (typeof browser !== 'undefined' ? browser : chrome).storage;
             if (storage && storage.local) {
-                storage.local.get(['foxenPopupPosition', 'foxenPopupSize', 'foxenPopupDragged'], (res) => {
+                Promise.resolve(storage.local.get(['foxenPopupPosition', 'foxenPopupSize', 'foxenPopupDragged'])).then((res) => {
                     const currentMobile = (typeof window.fxnIsMobileDevice === 'function' ? window.fxnIsMobileDevice() : (window.innerWidth <= 992));
-                    if (currentMobile) return;
-                    if (res?.foxenPopupDragged && res?.foxenPopupPosition && windowEl) {
-                        let left = parseFloat(res.foxenPopupPosition.left);
-                        let top = parseFloat(res.foxenPopupPosition.top);
-                        if (!isNaN(left) && !isNaN(top)) {
-                            left = Math.max(0, Math.min(left, window.innerWidth - 680));
-                            top = Math.max(0, Math.min(top, window.innerHeight - 480));
-                            windowEl.classList.add('no-transform');
-                            windowEl.classList.add('fxn-dragged');
-                            windowEl.style.setProperty('position', 'fixed', 'important');
-                            windowEl.style.setProperty('margin', '0', 'important');
-                            windowEl.style.setProperty('left', `${Math.round(left)}px`, 'important');
-                            windowEl.style.setProperty('top', `${Math.round(top)}px`, 'important');
-                        }
-                    }
-                    if (res?.foxenPopupSize && windowEl) {
+                    if (currentMobile || !windowEl) return;
+                    const geoPatch = {
+                        dragged: !!(res?.foxenPopupDragged && res?.foxenPopupPosition),
+                        left: res?.foxenPopupPosition?.left,
+                        top: res?.foxenPopupPosition?.top
+                    };
+                    if (res?.foxenPopupSize) {
                         const wVal = parseInt(res.foxenPopupSize.width, 10);
                         const hVal = parseInt(res.foxenPopupSize.height, 10);
                         if (!isNaN(wVal) && wVal >= 680) {
-                            windowEl.style.setProperty('width', `${wVal}px`, 'important');
+                            geoPatch.width = wVal;
                         } else {
                             try { storage.local.remove('foxenPopupSize'); } catch (_) {}
-                            windowEl.style.removeProperty('width');
+                            geoPatch.width = null;
                         }
                         if (!isNaN(hVal) && hVal >= 480) {
-                            windowEl.style.setProperty('height', `${hVal}px`, 'important');
+                            geoPatch.height = hVal;
                         } else {
-                            windowEl.style.removeProperty('height');
+                            geoPatch.height = null;
                         }
                     }
-                });
+                    applyFoxenPopupGeometry(windowEl, geoPatch, { suppressTransition: true });
+                    writeCachedPopupGeometry(geoPatch);
+                }).catch(() => {});
             }
         }
     } catch (_) {}
@@ -3962,6 +4375,11 @@ function initMainPopupEvents(popup) {
                 titlebar.style.cursor = '';
                 document.body.style.userSelect = '';
                 win.style.transition = '';
+                writeCachedPopupGeometry({
+                    dragged: true,
+                    left: win.style.left,
+                    top: win.style.top
+                });
                 try {
                     const storage = (typeof browser !== 'undefined' ? browser : chrome).storage;
                     if (storage && storage.local) {
@@ -4017,11 +4435,12 @@ function initMainPopupEvents(popup) {
                     win.style.transition = '';
                     window.removeEventListener('mousemove', onMouseMove);
                     window.removeEventListener('mouseup', onMouseUp);
+                    const curW = Math.max(680, win.offsetWidth);
+                    const curH = Math.max(480, win.offsetHeight);
+                    writeCachedPopupGeometry({ width: curW, height: curH });
                     try {
                         const storage = (typeof browser !== 'undefined' ? browser : chrome).storage;
                         if (storage && storage.local) {
-                            const curW = Math.max(680, win.offsetWidth);
-                            const curH = Math.max(480, win.offsetHeight);
                             await storage.local.set({
                                 foxenPopupSize: { width: `${curW}px`, height: `${curH}px` }
                             });
@@ -4194,7 +4613,8 @@ function initMainPopupEvents(popup) {
                     'clickFxEnabled': 'clickFxEnabled',
                     'customCursorEnabled': 'customCursorEnabled',
                     'slashCommandsEnabled': 'slashCommandsEnabled',
-                    'fxnSeparateInactiveLots': 'separateInactiveLots'
+                    'fxnSeparateInactiveLots': 'separateInactiveLots',
+                    'fxnOfferBannersToggle': 'offerBannersEnabled'
                 };
                 const key = map[sw.id] || sw.id;
                 try {
@@ -4231,12 +4651,8 @@ function initMainPopupEvents(popup) {
         });
         if (typeof setupThemeCustomizationHandlers === 'function') {
             try { setupThemeCustomizationHandlers(); } catch (_) {}
-        }
-        if (typeof setupFptMenuTransparency === 'function') {
+        } else if (typeof setupFptMenuTransparency === 'function') {
             try { setupFptMenuTransparency(); } catch (_) {}
-        }
-        if (typeof syncFptMenuControls === 'function') {
-            try { syncFptMenuControls(); } catch (_) {}
         }
 
         // Live Scrim toggle (Тёмный туман сзади окна)
@@ -4299,7 +4715,7 @@ function initMainPopupEvents(popup) {
         // Initial sync of Glassmorphism state from storage
         try {
             const ext = typeof browser !== 'undefined' ? browser : chrome;
-            ext.storage.local.get('foxenTheme', (res) => {
+            Promise.resolve(ext.storage.local.get('foxenTheme')).then((res) => {
                 const ft = res?.foxenTheme || {};
                 const isGlass = !!ft.enableGlassmorphism;
                 if (glassToggle) glassToggle.classList.toggle('on', isGlass);
@@ -4313,7 +4729,7 @@ function initMainPopupEvents(popup) {
                 if (glassOpacityVal) glassOpacityVal.textContent = `${op}%`;
                 if (themeOpacityInput) themeOpacityInput.value = op;
                 if (themeOpacityVal) themeOpacityVal.textContent = `${op}%`;
-            });
+            }).catch(() => {});
         } catch (_) {}
 
         const updateGlassmorphism = async (patch = {}) => {
@@ -4437,7 +4853,7 @@ function initMainPopupEvents(popup) {
                 if (activePopup) {
                     activePopup.classList.remove('active');
                     activePopup.classList.remove('mobile-sidebar-open');
-                    document.body.classList.remove('fxn-popup-open');
+                    document.body.classList.remove('fxn-popup-open', 'fxn-popup-transparent-open');
                     if (typeof window.closeFoxenMenuSettings === 'function') {
                         try { window.closeFoxenMenuSettings(); } catch (_) {}
                     }
@@ -4482,7 +4898,13 @@ function initMainPopupEvents(popup) {
                 try {
                     const storage = (typeof browser !== 'undefined' ? browser : chrome).storage;
                     if (storage && storage.local) {
-                        storage.local.set({ foxenPopupTheme: nextTheme });
+                        Promise.resolve(storage.local.get('foxenTheme')).then((res) => {
+                            const curTheme = res?.foxenTheme || {};
+                            storage.local.set({
+                                foxenPopupTheme: nextTheme,
+                                foxenTheme: { ...curTheme, menuTransparent: nextTheme === 'transparent' }
+                            });
+                        }).catch(() => {});
                     }
                 } catch (_) {}
 
@@ -4516,23 +4938,9 @@ function initMainPopupEvents(popup) {
                         localStorage.setItem('foxen_accent_color', cleanHex);
                         sessionStorage.setItem('foxen_accent_color', cleanHex);
                     } catch (_) {}
-                    if (windowEl) {
-                        windowEl.style.setProperty('--fxn-active', cleanHex);
-                        windowEl.style.setProperty('--fxn-accent', cleanHex);
-                    }
-                    if (popup) {
-                        popup.style.setProperty('--fxn-active', cleanHex);
-                        popup.style.setProperty('--fxn-accent', cleanHex);
-                    }
-                    document.documentElement.style.setProperty('--fxn-active', cleanHex);
-                    document.documentElement.style.setProperty('--fxn-accent', cleanHex);
-                    document.documentElement.style.setProperty('--fxn-btn-color', cleanHex);
+                    applyFoxenAccentColor(cleanHex);
                     if (typeof applyButtonStyles === 'function') {
                         applyButtonStyles({ color: cleanHex });
-                    }
-                    const headerBtn = document.getElementById('foxenButton');
-                    if (headerBtn) {
-                        headerBtn.style.setProperty('color', cleanHex, 'important');
                     }
 
                     // Synchronize with "Акцентный цвет" in Appearance tab
@@ -4547,7 +4955,7 @@ function initMainPopupEvents(popup) {
                     try {
                         const storage = (typeof browser !== 'undefined' ? browser : chrome).storage;
                         if (storage && storage.local) {
-                            storage.local.get('foxenTheme', (res) => {
+                            Promise.resolve(storage.local.get('foxenTheme')).then((res) => {
                                 const curTheme = res?.foxenTheme || {};
                                 curTheme.bgColor2 = cleanHex;
                                 storage.local.set({ 
@@ -4555,7 +4963,7 @@ function initMainPopupEvents(popup) {
                                     foxenHeaderButtonStyles: { color: cleanHex },
                                     foxenTheme: curTheme
                                 });
-                            });
+                            }).catch(() => {});
                         }
                     } catch (_) {}
                 }, {
@@ -4577,17 +4985,23 @@ function initMainPopupEvents(popup) {
                         document.documentElement.style.setProperty('--fxn-glass-blur', `${val}px`);
                         if (!windowEl?.classList.contains('transparent-theme')) {
                             applyPopupTheme('transparent');
-                            try {
-                                const storage = (typeof browser !== 'undefined' ? browser : chrome).storage;
-                                if (storage && storage.local) {
-                                    storage.local.set({ foxenPopupTheme: 'transparent' });
-                                }
-                            } catch (_) {}
                         }
                         try {
                             const storage = (typeof browser !== 'undefined' ? browser : chrome).storage;
                             if (storage && storage.local) {
-                                storage.local.set({ foxenGlassBlur: val });
+                                Promise.resolve(storage.local.get('foxenTheme')).then((res) => {
+                                    const curTheme = res?.foxenTheme || {};
+                                    storage.local.set({
+                                        foxenPopupTheme: 'transparent',
+                                        foxenGlassBlur: val,
+                                        foxenTheme: {
+                                            ...curTheme,
+                                            menuTransparent: true,
+                                            menuBlur: val,
+                                            menuBlurEnabled: val > 0
+                                        }
+                                    });
+                                }).catch(() => {});
                             }
                         } catch (_) {}
                         const syncBlurInput = document.getElementById('fxnMenuBlur');
@@ -4621,37 +5035,47 @@ function initMainPopupEvents(popup) {
         const subitems = root.querySelectorAll('.nav-subitem');
         const panels = root.querySelectorAll('.panel');
         const groups = root.querySelectorAll('.nav-group');
-
-        subitems.forEach(i => i.classList.remove('active'));
-        panels.forEach(p => p.classList.remove('active'));
-
         const targetSub = root.querySelector(`.nav-subitem[data-target="${effectiveId}"]`);
+        const parentGroup = targetSub ? targetSub.closest('.nav-group') : null;
+        const alreadyActive = !!(
+            targetPanel?.classList.contains('active') &&
+            (!targetSub || targetSub.classList.contains('active')) &&
+            (!parentGroup || parentGroup.classList.contains('open'))
+        );
+
+        if (!alreadyActive) {
+            subitems.forEach(i => i.classList.remove('active'));
+            panels.forEach(p => p.classList.remove('active'));
+
+            if (targetSub) {
+                targetSub.classList.add('active');
+                if (parentGroup) {
+                    const isSearching = !!(root.querySelector('#searchInput')?.value.trim());
+                    if (!isSearching) {
+                        groups.forEach(g => g.classList.remove('open'));
+                    }
+                    parentGroup.classList.add('open');
+                }
+            }
+
+            if (targetPanel) {
+                targetPanel.classList.add('active');
+                if (typeof updateAllSliders === 'function') {
+                    updateAllSliders(targetPanel);
+                }
+                // If active search query exists, re-filter this target panel immediately
+                const curSearchVal = (root.querySelector('#searchInput')?.value || '').trim();
+                if (curSearchVal && typeof filterFoxenPanelContent === 'function') {
+                    filterFoxenPanelContent(targetPanel, curSearchVal);
+                }
+            }
+        }
+
         if (targetSub) {
-            targetSub.classList.add('active');
             const rawText = targetSub.textContent.trim().replace(/^●\s*/, '').replace(/DEV$/, '').trim();
             const tbTitle = root.querySelector('#fxnTitlebarTitle') || root.querySelector('.titlebar-title');
             if (tbTitle && rawText) {
                 tbTitle.textContent = `FOXEN v${extVersion} • ${rawText}`;
-            }
-            const parentGroup = targetSub.closest('.nav-group');
-            if (parentGroup) {
-                const isSearching = !!(root.querySelector('#searchInput')?.value.trim());
-                if (!isSearching) {
-                    groups.forEach(g => g.classList.remove('open'));
-                }
-                parentGroup.classList.add('open');
-            }
-        }
-
-        if (targetPanel) {
-            targetPanel.classList.add('active');
-            if (typeof updateAllSliders === 'function') {
-                updateAllSliders(targetPanel);
-            }
-            // If active search query exists, re-filter this target panel immediately
-            const curSearchVal = (root.querySelector('#searchInput')?.value || '').trim();
-            if (curSearchVal && typeof filterFoxenPanelContent === 'function') {
-                filterFoxenPanelContent(targetPanel, curSearchVal);
             }
         }
 
@@ -4694,6 +5118,8 @@ function initMainPopupEvents(popup) {
             initializeAISettings();
         } else if (effectiveId === 'lot_io' && typeof initializeLotIO === 'function') {
             initializeLotIO();
+        } else if (effectiveId === 'ai_audit' && typeof initializeAILotAudit === 'function') {
+            initializeAILotAudit();
         } else if (effectiveId === 'notes' && typeof initializeNotes === 'function') {
             initializeNotes();
         } else if (effectiveId === 'settings_io') {
@@ -4701,11 +5127,22 @@ function initMainPopupEvents(popup) {
             if (typeof initializeLotIO === 'function') initializeLotIO();
         } else if (effectiveId === 'theme' && typeof updateThemePreview === 'function') {
             updateThemePreview();
+        } else if (effectiveId === 'profile') {
+            if (typeof setupNicknameFxPicker === 'function') setupNicknameFxPicker(popup);
+            if (typeof window.__foxenRefreshNicknameFxPicker === 'function') window.__foxenRefreshNicknameFxPicker();
+            if (typeof fxnRefreshSidebarProfileData === 'function' && !popup._fxnProfileAutoRefreshed) {
+                popup._fxnProfileAutoRefreshed = true;
+                fxnRefreshSidebarProfileData(popup, false);
+            }
         } else if (effectiveId === 'effects') {
             if (typeof setupCursorFxHandlers === 'function') setupCursorFxHandlers();
             if (typeof setupClickFxHandlers === 'function') setupClickFxHandlers();
         }
 
+        try {
+            localStorage.setItem('foxen_last_active_page', effectiveId);
+            sessionStorage.setItem('foxen_last_active_page', effectiveId);
+        } catch (_) {}
         try {
             const storage = (typeof browser !== 'undefined' ? browser : chrome).storage;
             if (storage && storage.local) {
@@ -4975,40 +5412,871 @@ function initMainPopupEvents(popup) {
     }
 }
 
-// --- Foxen Nickname Effects Dictionary & Helpers ---
-const NICKNAME_EFFECT_NAMES = {
-    liquidGold: 'Жидкое золото',
-    smokeVeil: 'Дымная вуаль',
-    plasmaThreads: 'Плазменные нити',
-    auroraFlow: 'Северное сияние',
-    rippleReflection: 'Водная рябь',
-    fallingLeaves: 'Золотые листья',
-    magneticSheen: 'Магнитный блик',
-    silverMercury: 'Ртутный металл',
-    haloRing: 'Кольцо гало',
-    auroraRibbon: 'Шёлковая лента',
-    mercuryChase: 'Ртутная капля',
-    gravityWells: 'Гравитационные вихри',
-    waveInterference: 'Интерференция волн',
-    chromeSweep: 'Хромовый блик',
-    typewriterCaret: 'Бегущая искра',
-    orbitRings: 'Орбитальные кольца',
-    oilSlick: 'Масляная плёнка'
-};
-
+// --- Foxen Nickname Effects Dictionary & Helpers (Compact v2 / 100 GPU presets) ---
 function fxnFormatNicknameEffectName(effect) {
     if (!effect) return 'Стандарт';
-    let raw = effect;
-    if (typeof raw === 'string') {
+    if (window.FOXEN_NICKNAME_FX && typeof window.FOXEN_NICKNAME_FX.formatEffectName === 'function') {
+        return window.FOXEN_NICKNAME_FX.formatEffectName(effect);
+    }
+    return String(effect) || 'Стандарт';
+}
+
+let _fxnNfxInitialized = false;
+function setupNicknameFxPicker(popupEl) {
+    const root = popupEl || document.getElementById('foxenMainPopup');
+    const fx = window.FOXEN_NICKNAME_FX;
+    if (!root || !fx) return;
+
+    const previewHost = root.querySelector('#fxnNfxPreviewHost');
+    const codePill = root.querySelector('#fxnNfxCodePill');
+    const stageBadge = root.querySelector('#fxnNfxStageBadge');
+    const colorsBar = root.querySelector('#fxnNfxColorsBar');
+    const colorRow = root.querySelector('#fxnNfxColorRow');
+    const searchEl = root.querySelector('#fxnNfxSearch');
+    const animateAllBtn = root.querySelector('#fxnNfxAnimateAllBtn');
+    const countBadge = root.querySelector('#fxnNfxCountBadge');
+    const gridEl = root.querySelector('#fxnNfxGrid');
+    const resetBtn = root.querySelector('#fxnNfxResetColorsBtn');
+    const clearBtn = root.querySelector('#fxnNfxClearBtn');
+    const saveBtn = root.querySelector('#fxnNfxSaveBtn');
+    const statusEl = root.querySelector('#fxnNfxStatus');
+    if (!previewHost || !gridEl) return;
+
+    const PREVIEW_FONT = '700 21px Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+    const CARD_FONT = '700 14px Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+    const IGNORED_NAMES = new Set(['Foxen User', 'Пользователь FunPay', 'Пользователь', '']);
+    const NICK_FX_COOLDOWN_MS = 6 * 60 * 60 * 1000; // 6 часов
+    const NICK_FX_COOLDOWN_KEY = 'fxn_last_nick_fx_update_ts';
+
+    const fxnApiFetch = async (url, options = {}) => {
+        const extApi = typeof browser !== 'undefined' ? browser : (typeof chrome !== 'undefined' ? chrome : null);
+        if (extApi?.runtime?.sendMessage) {
+            return new Promise((resolve, reject) => {
+                try {
+                    extApi.runtime.sendMessage({ action: 'fxnFetchProxy', url, options }, (res) => {
+                        if (extApi.runtime.lastError || !res) {
+                            fetch(url, options).then(resolve).catch(reject);
+                            return;
+                        }
+                        if (res.error) {
+                            resolve({
+                                ok: false,
+                                status: res.status || 0,
+                                statusText: res.error,
+                                json: async () => ({ error: res.error })
+                            });
+                            return;
+                        }
+                        resolve({
+                            ok: Boolean(res.ok),
+                            status: res.status || (res.ok ? 200 : 500),
+                            statusText: res.statusText || '',
+                            text: async () => res.text || '',
+                            json: async () => {
+                                try { return JSON.parse(res.text); } catch (_) { return {}; }
+                            }
+                        });
+                    });
+                } catch (_) {
+                    fetch(url, options).then(resolve).catch(reject);
+                }
+            });
+        }
+        return fetch(url, options);
+    };
+
+    const readCleanNickEl = (el) => {
+        if (!el) return '';
+        const gpuOrig = el.querySelector?.('.fxn-gpu-nick[data-fxn-orig-text]')?.dataset?.fxnOrigText;
+        if (gpuOrig && gpuOrig.trim()) return gpuOrig.trim();
+        if (el.dataset?.fxnOrigText && el.dataset.fxnOrigText.trim()) return el.dataset.fxnOrigText.trim();
+        return (el.textContent || '').trim();
+    };
+
+    const getOwnerInfo = () => {
+        let username = '';
+        let userId = null;
+        const navName = document.querySelector('#header .user-link-dropdown .user-link-name, #header .user-link-name, .navbar-right .user-link-name');
+        if (navName) {
+            const candidate = readCleanNickEl(navName);
+            if (!IGNORED_NAMES.has(candidate)) username = candidate;
+        }
+        const navLink = document.querySelector('#header a.user-link-dropdown[href*="/users/"], .navbar-right a[href*="/users/"], a.user-link[href*="/users/"]');
+        if (navLink?.getAttribute) {
+            const m = (navLink.getAttribute('href') || '').match(/\/users\/(\d+)/);
+            if (m) userId = m[1];
+        }
+        if (!username) {
+            const uiNameEl = root.querySelector('#fxnProfileUsername, #fxnSidebarUsername');
+            if (uiNameEl) {
+                const candidate = readCleanNickEl(uiNameEl);
+                if (!IGNORED_NAMES.has(candidate)) username = candidate;
+            }
+        }
         try {
-            if (raw.startsWith('{')) raw = JSON.parse(raw);
+            if (document.body?.dataset?.appData) {
+                const parsed = JSON.parse(document.body.dataset.appData);
+                const d = Array.isArray(parsed) ? parsed[0] : parsed;
+                if (!username && d?.userName) {
+                    const candidate = String(d.userName).trim();
+                    if (!IGNORED_NAMES.has(candidate)) username = candidate;
+                }
+                if (!userId && d?.userId) userId = String(d.userId).trim();
+            }
         } catch (_) {}
+        if (!userId) {
+            const uidText = root.querySelector('#fxnProfileFpUserId, #fxnSpmFpUserId')?.textContent?.trim();
+            if (uidText && /^\d+$/.test(uidText)) userId = uidText;
+        }
+        if (!userId && root._fxnSpmCurrentUserId && /^\d+$/.test(String(root._fxnSpmCurrentUserId))) {
+            userId = String(root._fxnSpmCurrentUserId);
+        }
+        return { username: username || 'Foxen', userId };
+    };
+
+    if (_fxnNfxInitialized) {
+        if (gridEl.children.length === 0 && typeof window.__foxenRefreshNicknameFxPicker === 'function') {
+            window.__foxenRefreshNicknameFxPicker();
+        }
+        return;
     }
-    const id = (typeof raw === 'object' && raw) ? (raw.id || raw.effect || raw.name) : String(raw);
-    if (!id || id === 'standard' || id === 'default' || id === 'none') {
-        return 'Стандарт';
+    _fxnNfxInitialized = true;
+
+    let owner = getOwnerInfo();
+    const initialRaw = (typeof window.__foxenGetMyNicknameEffect === 'function') ? window.__foxenGetMyNicknameEffect() : null;
+    const initialParsed = fx.parseCompactEffect(initialRaw);
+
+    let searchQ = '';
+    let animateVisible = false;
+    let isDirty = false;
+    let isSaving = false;
+    let lastNickFxUpdateTs = 0;
+    let selectedNum = initialParsed?.num || null;
+    let selectedColors = selectedNum
+        ? (fx.BY_NUM.get(selectedNum)?.defaultColors || []).map((d, i) => initialParsed?.colors?.[i] || d)
+        : [];
+    let previewMaskKey = null;
+    const cardMaskKeys = new Map();
+    let cardObserver = null;
+
+    const getExtStorage = () => {
+        const extApi = typeof browser !== 'undefined' ? browser : (typeof chrome !== 'undefined' ? chrome : null);
+        return extApi?.storage || null;
+    };
+
+    const getCooldownRemainingMs = () => {
+        if (!lastNickFxUpdateTs) return 0;
+        return Math.max(0, (lastNickFxUpdateTs + NICK_FX_COOLDOWN_MS) - Date.now());
+    };
+
+    const formatCooldownShort = (ms) => {
+        const totalSec = Math.max(0, Math.ceil(ms / 1000));
+        if (totalSec >= 3600) {
+            const h = Math.floor(totalSec / 3600);
+            const m = Math.floor((totalSec % 3600) / 60);
+            return `${h}ч ${String(m).padStart(2, '0')}м`;
+        }
+        const m = Math.floor(totalSec / 60);
+        const s = totalSec % 60;
+        return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+    };
+
+    const formatCooldownVerbose = (ms) => {
+        const totalSec = Math.max(0, Math.ceil(ms / 1000));
+        if (totalSec >= 3600) {
+            const h = Math.floor(totalSec / 3600);
+            const m = Math.ceil((totalSec % 3600) / 60);
+            if (m === 60) return `${h + 1} ч`;
+            return m > 0 ? `${h} ч ${m} мин` : `${h} ч`;
+        }
+        const m = Math.floor(totalSec / 60);
+        const s = totalSec % 60;
+        if (m <= 0) return `${s} сек`;
+        if (s === 0) return `${m} мин`;
+        return `${m} мин ${s} сек`;
+    };
+
+    const persistCooldownTs = (ts) => {
+        lastNickFxUpdateTs = Number(ts) || 0;
+        try {
+            getExtStorage()?.local?.set({ [NICK_FX_COOLDOWN_KEY]: lastNickFxUpdateTs });
+        } catch (_) {}
+    };
+
+    const syncStageBadge = () => {
+        if (!stageBadge) return;
+        const rem = getCooldownRemainingMs();
+        if (rem > 0) {
+            stageBadge.textContent = `КД · ${formatCooldownShort(rem)}`;
+            stageBadge.classList.add('is-cooldown');
+        } else {
+            stageBadge.textContent = isDirty ? 'Не сохранено' : 'Предпросмотр';
+            stageBadge.classList.remove('is-cooldown');
+        }
+    };
+
+    const syncCooldownUi = () => {
+        syncStageBadge();
+        if (isSaving) {
+            if (saveBtn) saveBtn.disabled = true;
+            return;
+        }
+        const rem = getCooldownRemainingMs();
+        if (rem > 0) {
+            if (saveBtn) {
+                saveBtn.disabled = true;
+                saveBtn.textContent = `КД · ${formatCooldownShort(rem)}`;
+            }
+            if (statusEl && (!statusEl.textContent || statusEl.dataset.cdHint === '1')) {
+                statusEl.textContent = `Следующее сохранение доступно через ${formatCooldownVerbose(rem)}`;
+                statusEl.dataset.cdHint = '1';
+                statusEl.classList.remove('is-success', 'is-error');
+                statusEl.classList.add('is-info');
+            }
+        } else {
+            if (saveBtn) {
+                saveBtn.disabled = false;
+                saveBtn.textContent = 'Сохранить';
+            }
+            if (statusEl && statusEl.dataset.cdHint === '1') {
+                delete statusEl.dataset.cdHint;
+                statusEl.textContent = '';
+                statusEl.classList.remove('is-success', 'is-error', 'is-info');
+            }
+        }
+    };
+
+    const confirmNickFxSave = (compact, presetLabel) => {
+        return new Promise((resolve) => {
+            const existing = document.getElementById('fxnNfxConfirmDialog');
+            if (existing) existing.remove();
+
+            const dialog = document.createElement('dialog');
+            dialog.id = 'fxnNfxConfirmDialog';
+            dialog.className = 'fxn-lbsp-confirm-dialog';
+            dialog.setAttribute('closedby', 'any');
+            dialog.setAttribute('aria-labelledby', 'fxnNfxConfirmTitle');
+
+            const isLight = root.classList.contains('light-theme') ||
+                document.documentElement?.getAttribute('data-fxn-popup-theme') === 'light';
+            dialog.setAttribute('data-fxn-popup-theme', isLight ? 'light' : 'dark');
+
+            if (!compact) {
+                dialog.innerHTML = `
+                    <div class="fxn-lbsp-confirm-body">
+                        <h1 id="fxnNfxConfirmTitle" class="fxn-lbsp-confirm-title">Убрать эффект ника?</h1>
+                        <p class="fxn-lbsp-confirm-text">Ваш ник вернётся к стандартному виду для всех пользователей. Повторно изменить выбор можно будет через <strong>6 часов</strong>.</p>
+                        <form method="dialog" class="fxn-lbsp-confirm-actions">
+                            <button type="submit" value="cancel" class="fxn-lbsp-btn" autofocus>Отмена</button>
+                            <button type="submit" value="confirm" class="fxn-lbsp-btn primary">Убрать</button>
+                        </form>
+                    </div>
+                `;
+            } else {
+                const safeLabel = String(presetLabel || compact)
+                    .replace(/&/g, '&amp;')
+                    .replace(/</g, '&lt;')
+                    .replace(/>/g, '&gt;');
+                dialog.innerHTML = `
+                    <div class="fxn-lbsp-confirm-body">
+                        <h1 id="fxnNfxConfirmTitle" class="fxn-lbsp-confirm-title">Сохранить кастомный ник?</h1>
+                        <p class="fxn-lbsp-confirm-text">Эффект <strong>${safeLabel}</strong> появится на вашем нике для всех пользователей Foxen. После сохранения изменить его снова получится только через <strong>6 часов</strong>.</p>
+                        <form method="dialog" class="fxn-lbsp-confirm-actions">
+                            <button type="submit" value="cancel" class="fxn-lbsp-btn" autofocus>Отмена</button>
+                            <button type="submit" value="confirm" class="fxn-lbsp-btn primary">Сохранить</button>
+                        </form>
+                    </div>
+                `;
+            }
+
+            if (!('closedBy' in HTMLDialogElement.prototype)) {
+                const isOutside = (e) => {
+                    const r = dialog.getBoundingClientRect();
+                    return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+                };
+                let pressedOutside = false;
+                dialog.addEventListener('pointerdown', (e) => { pressedOutside = isOutside(e); });
+                dialog.addEventListener('pointerup', (e) => {
+                    if (pressedOutside && isOutside(e)) dialog.close();
+                });
+            }
+
+            dialog.addEventListener('close', () => {
+                const confirmed = dialog.returnValue === 'confirm';
+                dialog.returnValue = '';
+                dialog.remove();
+                resolve(confirmed);
+            }, { once: true });
+
+            document.body.appendChild(dialog);
+            dialog.returnValue = '';
+            dialog.showModal();
+        });
+    };
+
+    const releaseCardMask = (cardNum) => {
+        const key = cardMaskKeys.get(cardNum);
+        if (key) {
+            fx.releaseTextMask(key);
+            cardMaskKeys.delete(cardNum);
+        }
+    };
+
+    const releaseAllCardMasks = () => {
+        for (const key of cardMaskKeys.values()) {
+            fx.releaseTextMask(key);
+        }
+        cardMaskKeys.clear();
+    };
+
+    const disconnectCardObserver = () => {
+        if (cardObserver) {
+            try { cardObserver.disconnect(); } catch (_) {}
+            cardObserver = null;
+        }
+    };
+
+    const setStatus = (msg, type = 'success') => {
+        if (!statusEl) return;
+        delete statusEl.dataset.cdHint;
+        const normalized = typeof type === 'boolean' ? (type ? 'success' : 'error') : type;
+        const text = msg ? String(msg) : '';
+        statusEl.textContent = (normalized === 'success' && text && !text.startsWith('✓ '))
+            ? `✓ ${text}`
+            : text;
+        statusEl.classList.remove('is-success', 'is-error', 'is-info');
+        if (text) {
+            if (normalized === 'success') statusEl.classList.add('is-success');
+            else if (normalized === 'error') statusEl.classList.add('is-error');
+            else statusEl.classList.add('is-info');
+        }
+    };
+
+    const mountCardSample = (sampleHost, preset, live) => {
+        const spec = fx.resolveEffectSpec(preset.num);
+        const name = owner.username || 'Foxen';
+        const isLiveNow = sampleHost.dataset.fxnLive === '1';
+        if (isLiveNow === Boolean(live) && sampleHost.firstChild) return;
+        releaseCardMask(preset.num);
+        sampleHost.innerHTML = '';
+        sampleHost.dataset.fxnLive = live ? '1' : '0';
+        if (live) {
+            const estW = Math.max(48, Math.round(name.length * 9.5) + 10);
+            const { node, maskKey } = fx.buildGpuNicknameNode(name, spec, {
+                font: CARD_FONT,
+                width: estW,
+                height: 22,
+                dpr: Math.min(window.devicePixelRatio || 1, 2)
+            });
+            if (maskKey) cardMaskKeys.set(preset.num, maskKey);
+            sampleHost.appendChild(node);
+        } else {
+            const { node } = fx.buildGpuNicknameNode(name, spec, { staticOnly: true });
+            sampleHost.appendChild(node);
+        }
+    };
+
+    const setupVisibleCardsObserver = () => {
+        disconnectCardObserver();
+        const cards = gridEl.querySelectorAll('.fxn-nfx-card');
+        if (!animateVisible) {
+            cards.forEach(card => {
+                const num = card.dataset.nfxNum;
+                if (!num || num === selectedNum) return;
+                const preset = fx.BY_NUM.get(num);
+                const sampleHost = card.querySelector('.fxn-nfx-card-sample');
+                if (preset && sampleHost) mountCardSample(sampleHost, preset, false);
+            });
+            return;
+        }
+        if (typeof IntersectionObserver !== 'undefined') {
+            cardObserver = new IntersectionObserver((entries) => {
+                if (!animateVisible) return;
+                entries.forEach(entry => {
+                    const card = entry.target;
+                    const num = card.dataset.nfxNum;
+                    const preset = fx.BY_NUM.get(num);
+                    const sampleHost = card.querySelector('.fxn-nfx-card-sample');
+                    if (!preset || !sampleHost) return;
+                    const shouldLive = entry.isIntersecting || num === selectedNum;
+                    mountCardSample(sampleHost, preset, shouldLive);
+                });
+            }, { root: gridEl, rootMargin: '32px', threshold: 0.01 });
+            cards.forEach(card => cardObserver.observe(card));
+        } else {
+            cards.forEach(card => {
+                const preset = fx.BY_NUM.get(card.dataset.nfxNum);
+                const sampleHost = card.querySelector('.fxn-nfx-card-sample');
+                if (preset && sampleHost) mountCardSample(sampleHost, preset, true);
+            });
+        }
+    };
+
+    const syncAnimBtnUI = () => {
+        if (!animateAllBtn) return;
+        animateAllBtn.classList.toggle('active', animateVisible);
+        animateAllBtn.setAttribute('aria-pressed', animateVisible ? 'true' : 'false');
+        const ico = animateAllBtn.querySelector('.material-symbols-rounded');
+        const lbl = animateAllBtn.querySelector('span:last-child');
+        if (ico) ico.textContent = animateVisible ? 'pause_circle' : 'play_arrow';
+        if (lbl) lbl.textContent = animateVisible ? 'Пауза' : 'Анимация';
+    };
+
+    const renderPreviewStage = () => {
+        if (previewMaskKey) {
+            fx.releaseTextMask(previewMaskKey);
+            previewMaskKey = null;
+        }
+        previewHost.innerHTML = '';
+        const name = owner.username || 'Foxen';
+        if (!selectedNum) {
+            previewHost.textContent = name;
+            if (codePill) {
+                codePill.textContent = 'Стандарт';
+                codePill.title = 'Стандарт';
+            }
+            if (resetBtn) resetBtn.style.display = 'none';
+            syncStageBadge();
+            return;
+        }
+        const compact = fx.encodeCompactEffect(selectedNum, selectedColors);
+        const spec = fx.resolveEffectSpec(compact);
+        if (!spec) return;
+        if (codePill) {
+            const label = `#${spec.preset.num} · ${spec.preset.name}`;
+            codePill.textContent = label;
+            codePill.title = label;
+        }
+        if (resetBtn) resetBtn.style.display = spec.hasCustomColors ? '' : 'none';
+
+        const estW = Math.max(96, Math.round(name.length * 14) + 20);
+        const { node, maskKey } = fx.buildGpuNicknameNode(name, spec, {
+            font: PREVIEW_FONT,
+            width: estW,
+            height: 32,
+            dpr: Math.min(window.devicePixelRatio || 1, 2)
+        });
+        previewMaskKey = maskKey;
+        previewHost.appendChild(node);
+        syncStageBadge();
+    };
+
+    const renderColorChips = () => {
+        if (!selectedNum) {
+            if (colorsBar) colorsBar.style.display = 'none';
+            if (colorRow) colorRow.innerHTML = '';
+            return;
+        }
+        const compact = fx.encodeCompactEffect(selectedNum, selectedColors);
+        const spec = fx.resolveEffectSpec(compact);
+        if (!spec) {
+            if (colorsBar) colorsBar.style.display = 'none';
+            if (colorRow) colorRow.innerHTML = '';
+            return;
+        }
+        if (colorsBar) colorsBar.style.display = 'flex';
+        if (colorRow) {
+            colorRow.innerHTML = '';
+            const labels = fx.COLOR_SLOT_LABELS[spec.preset.category] || ['Цвет 1', 'Цвет 2', 'Цвет 3'];
+            spec.preset.defaultColors.forEach((def, idx) => {
+                const chip = document.createElement('button');
+                chip.type = 'button';
+                chip.className = 'fxn-nfx-color-chip';
+                const val = (selectedColors[idx] || def).toLowerCase();
+                const swatch = document.createElement('span');
+                swatch.className = 'fxn-nfx-color-swatch';
+                swatch.style.backgroundColor = val;
+                const lbl = document.createElement('span');
+                lbl.className = 'fxn-nfx-color-label';
+                lbl.textContent = labels[idx] || `Цвет ${idx + 1}`;
+                const hex = document.createElement('span');
+                hex.className = 'fxn-nfx-color-hex';
+                hex.textContent = val;
+                chip.append(swatch, lbl, hex);
+                chip.addEventListener('click', (e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    const curHex = (selectedColors[idx] || def).toLowerCase();
+                    if (typeof window.foxenOpenColorPicker === 'function') {
+                        window.foxenOpenColorPicker(chip, curHex, (newHex) => {
+                            if (!newHex) return;
+                            const nextVal = String(newHex).trim().toLowerCase();
+                            if (!/^#[0-9a-f]{6}$/.test(nextVal)) return;
+                            selectedColors[idx] = nextVal;
+                            swatch.style.backgroundColor = nextVal;
+                            hex.textContent = nextVal;
+                            isDirty = true;
+                            renderPreviewStage();
+                        });
+                    }
+                });
+                colorRow.appendChild(chip);
+            });
+        }
+    };
+
+    const renderPreview = () => {
+        renderPreviewStage();
+        renderColorChips();
+    };
+
+    const renderGrid = () => {
+        disconnectCardObserver();
+        releaseAllCardMasks();
+        gridEl.innerHTML = '';
+        const q = searchQ.trim().toLowerCase();
+        const frag = document.createDocumentFragment();
+        let shown = 0;
+        for (const p of fx.EFFECTS) {
+            if (q && !`${p.num} ${p.name} ${p.desc} ${p.id}`.toLowerCase().includes(q)) continue;
+            shown += 1;
+            const isSelected = selectedNum === p.num;
+            const card = document.createElement('button');
+            card.type = 'button';
+            card.dataset.nfxNum = String(p.num);
+            card.className = 'fxn-nfx-card' + (isSelected ? ' active' : '');
+
+            const top = document.createElement('div');
+            top.className = 'fxn-nfx-card-top';
+            const sampleHost = document.createElement('span');
+            sampleHost.className = 'fxn-nfx-card-sample';
+            mountCardSample(sampleHost, p, isSelected);
+            const num = document.createElement('span');
+            num.className = 'fxn-nfx-card-num';
+            num.textContent = `#${p.num}`;
+            top.append(sampleHost, num);
+
+            const nm = document.createElement('span');
+            nm.className = 'fxn-nfx-card-name';
+            nm.textContent = p.name;
+            card.append(top, nm);
+
+            card.addEventListener('mouseenter', () => {
+                if (selectedNum !== p.num && !animateVisible) {
+                    mountCardSample(sampleHost, p, true);
+                }
+            });
+            card.addEventListener('mouseleave', () => {
+                if (selectedNum !== p.num && !animateVisible) {
+                    mountCardSample(sampleHost, p, false);
+                }
+            });
+            card.addEventListener('click', () => {
+                document.querySelector('.fxn-pro-color-picker')?.remove();
+                const prevSelected = selectedNum;
+                selectedNum = p.num;
+                selectedColors = [...p.defaultColors];
+                isDirty = true;
+                renderPreview();
+                if (prevSelected && prevSelected !== p.num) {
+                    const prevCard = gridEl.querySelector(`.fxn-nfx-card[data-nfx-num="${prevSelected}"]`);
+                    const prevPreset = fx.BY_NUM.get(prevSelected);
+                    if (prevCard) {
+                        prevCard.classList.remove('active');
+                        if (!animateVisible) {
+                            const prevSample = prevCard.querySelector('.fxn-nfx-card-sample');
+                            if (prevSample && prevPreset) mountCardSample(prevSample, prevPreset, false);
+                        }
+                    }
+                }
+                card.classList.add('active');
+                mountCardSample(sampleHost, p, true);
+                setStatus('');
+            });
+            frag.appendChild(card);
+        }
+        if (shown === 0) {
+            const empty = document.createElement('div');
+            empty.className = 'fxn-nfx-empty';
+            empty.textContent = 'Ничего не найдено по вашему запросу.';
+            frag.appendChild(empty);
+        }
+        gridEl.appendChild(frag);
+        if (countBadge) countBadge.textContent = `${shown} из ${fx.EFFECTS.length}`;
+        if (animateVisible) setupVisibleCardsObserver();
+    };
+
+    window.__foxenRefreshNicknameFxPicker = () => {
+        const nextOwner = getOwnerInfo();
+        const nameChanged = nextOwner.username !== owner.username;
+        owner = nextOwner;
+        let selectionChanged = false;
+        if (!isDirty && typeof window.__foxenGetMyNicknameEffect === 'function') {
+            const latestRaw = window.__foxenGetMyNicknameEffect();
+            const parsed = fx.parseCompactEffect(latestRaw);
+            const nextNum = parsed?.num || null;
+            const nextColors = nextNum
+                ? (fx.BY_NUM.get(nextNum)?.defaultColors || []).map((d, i) => parsed?.colors?.[i] || d)
+                : [];
+            if (nextNum !== selectedNum || nextColors.join(',') !== selectedColors.join(',')) {
+                selectedNum = nextNum;
+                selectedColors = nextColors;
+                selectionChanged = true;
+            }
+        }
+        if (nameChanged || selectionChanged || gridEl.children.length === 0) {
+            renderGrid();
+        }
+        renderPreview();
+        syncCooldownUi();
+    };
+
+    if (animateAllBtn) {
+        animateAllBtn.addEventListener('click', () => {
+            animateVisible = !animateVisible;
+            syncAnimBtnUI();
+            setupVisibleCardsObserver();
+        });
     }
-    return NICKNAME_EFFECT_NAMES[id] || (typeof raw === 'object' && (raw.title || raw.name)) || id;
+    if (searchEl) {
+        searchEl.addEventListener('input', () => {
+            searchQ = searchEl.value || '';
+            renderGrid();
+        });
+    }
+    if (resetBtn) {
+        resetBtn.addEventListener('click', () => {
+            document.querySelector('.fxn-pro-color-picker')?.remove();
+            if (!selectedNum) return;
+            const p = fx.BY_NUM.get(selectedNum);
+            if (!p) return;
+            selectedColors = [...p.defaultColors];
+            isDirty = true;
+            renderPreview();
+        });
+    }
+    if (clearBtn) {
+        clearBtn.addEventListener('click', () => {
+            document.querySelector('.fxn-pro-color-picker')?.remove();
+            const prevSelected = selectedNum;
+            selectedNum = null;
+            selectedColors = [];
+            isDirty = true;
+            renderPreview();
+            if (prevSelected) {
+                const prevCard = gridEl.querySelector(`.fxn-nfx-card[data-nfx-num="${prevSelected}"]`);
+                const prevPreset = fx.BY_NUM.get(prevSelected);
+                if (prevCard) {
+                    prevCard.classList.remove('active');
+                    if (!animateVisible) {
+                        const prevSample = prevCard.querySelector('.fxn-nfx-card-sample');
+                        if (prevSample && prevPreset) mountCardSample(prevSample, prevPreset, false);
+                    }
+                }
+            }
+            setStatus('');
+        });
+    }
+    if (saveBtn) {
+        saveBtn.addEventListener('click', async () => {
+            if (getCooldownRemainingMs() > 0) {
+                syncCooldownUi();
+                return;
+            }
+            const info = getOwnerInfo();
+            if (!info.userId) {
+                setStatus('Не удалось определить ваш FunPay ID.', 'error');
+                return;
+            }
+            const compact = selectedNum ? fx.encodeCompactEffect(selectedNum, selectedColors) : null;
+            const preset = selectedNum ? fx.BY_NUM.get(selectedNum) : null;
+            const presetLabel = preset ? `#${preset.num} · ${preset.name}` : (compact || '');
+            const confirmed = await confirmNickFxSave(compact, presetLabel);
+            if (!confirmed) return;
+
+            isSaving = true;
+            syncCooldownUi();
+            setStatus('Сохранение...', 'info');
+            try {
+                const reqHeaders = { 'Content-Type': 'application/json' };
+                try {
+                    const st = getExtStorage();
+                    if (st?.local) {
+                        const perUserKey = `fxnProfileSession_${info.userId}`;
+                        const sd = await st.local.get([perUserKey, 'fxnProfileSession']);
+                        const sess = sd?.[perUserKey] || (String(sd?.fxnProfileSession?.funpayUserId || '') === String(info.userId) ? sd.fxnProfileSession : null);
+                        const tok = sess?.session || sess?.token;
+                        if (tok && typeof tok === 'string') {
+                            reqHeaders['Authorization'] = 'Bearer ' + tok;
+                        }
+                    }
+                } catch (_) {}
+                const res = await fxnApiFetch('https://api.foxen.cc/api/user/nickname-effect', {
+                    method: 'POST',
+                    headers: reqHeaders,
+                    body: JSON.stringify({
+                        fp_user_id: info.userId,
+                        username: info.username,
+                        effect: compact
+                    })
+                });
+                const data = await res.json().catch(() => ({}));
+                if (!res.ok) {
+                    const errMsg = typeof data.error === 'string'
+                        ? data.error
+                        : (data.error?.message || `Ошибка HTTP ${res.status}`);
+                    if (res.status === 429) {
+                        const serverTs = Number(data.lastNicknameEffectUpdate || 0)
+                            || (data.error?.nextAllowedAt ? Number(data.error.nextAllowedAt) - NICK_FX_COOLDOWN_MS : 0);
+                        if (serverTs > 0) persistCooldownTs(serverTs);
+                    }
+                    setStatus(errMsg, 'error');
+                    return;
+                }
+                const savedEffect = data.effect ?? compact;
+                isDirty = false;
+                if (!data.unchanged) {
+                    persistCooldownTs(Number(data.lastNicknameEffectUpdate || Date.now()));
+                }
+                if (typeof window.__foxenApplyLocalNicknameEffect === 'function') {
+                    window.__foxenApplyLocalNicknameEffect(savedEffect);
+                }
+                if (typeof window.__foxenSyncNicknamesRegistry === 'function') {
+                    window.__foxenSyncNicknamesRegistry(true);
+                }
+                const profileEffectEl = root.querySelector('#fxnProfileEffectVal');
+                if (profileEffectEl) {
+                    profileEffectEl.textContent = fx.formatEffectName(savedEffect);
+                }
+                if (data.unchanged) {
+                    setStatus('Этот эффект ника уже сохранён', 'success');
+                } else {
+                    setStatus(
+                        savedEffect
+                            ? 'Ник сохранён для всех · следующее изменение через 6 ч'
+                            : 'Эффект ника убран · следующее изменение через 6 ч',
+                        'success'
+                    );
+                }
+            } catch (e) {
+                setStatus('Ошибка сети: ' + String(e?.message || e), 'error');
+            } finally {
+                isSaving = false;
+                syncCooldownUi();
+            }
+        });
+    }
+
+    const extStorage = getExtStorage();
+    const stopCooldownTimer = () => {
+        if (root._fxnNfxCdTimer) {
+            clearInterval(root._fxnNfxCdTimer);
+            root._fxnNfxCdTimer = null;
+        }
+    };
+    const ensureCooldownTimer = () => {
+        if (getCooldownRemainingMs() > 0 && root.classList.contains('active')) {
+            if (!root._fxnNfxCdTimer) {
+                root._fxnNfxCdTimer = setInterval(() => {
+                    syncCooldownUi();
+                    if (getCooldownRemainingMs() <= 0 || !root.classList.contains('active')) {
+                        stopCooldownTimer();
+                    }
+                }, 1000);
+            }
+        } else {
+            stopCooldownTimer();
+        }
+    };
+    const syncCooldownUiOrig = syncCooldownUi;
+    const _runCooldownSync = () => {
+        syncCooldownUiOrig();
+        ensureCooldownTimer();
+    };
+    if (extStorage?.local) {
+        Promise.resolve(extStorage.local.get([NICK_FX_COOLDOWN_KEY])).then((res) => {
+            lastNickFxUpdateTs = Number(res?.[NICK_FX_COOLDOWN_KEY] || 0);
+            _runCooldownSync();
+        }).catch(() => {});
+    }
+    if (extStorage?.onChanged) {
+        extStorage.onChanged.addListener((changes, area) => {
+            if (area !== 'local') return;
+            if (changes[NICK_FX_COOLDOWN_KEY]) {
+                lastNickFxUpdateTs = Number(changes[NICK_FX_COOLDOWN_KEY].newValue || 0);
+                _runCooldownSync();
+            }
+        });
+    }
+    stopCooldownTimer();
+
+    syncAnimBtnUI();
+    renderGrid();
+    renderPreview();
+    _runCooldownSync();
+}
+if (typeof window !== 'undefined') {
+    window.setupNicknameFxPicker = setupNicknameFxPicker;
+}
+
+/**
+ * Извлечение рейтинга, числа отзывов и лотов из DOM или HTML страницы профиля FunPay
+ */
+function fxnExtractFpProfileStats(doc, rawHtml = '') {
+    let rating = null;
+    const rEl = doc?.querySelector('.rating .big, .user-profile-rating .big, .rating-value');
+    if (rEl && rEl.textContent) {
+        const m = rEl.textContent.trim().replace(',', '.').match(/(\d+(?:\.\d+)?)/);
+        if (m) rating = m[1];
+    }
+    if (!rating) {
+        const ratingCol = doc?.querySelector('.profile-header-col-rating');
+        if (ratingCol && ratingCol.textContent) {
+            const txt = ratingCol.textContent;
+            const m = txt.match(/(\d+(?:[.,]\d+)?)\s*(?:из|out of)\s*5/i) || txt.match(/(\d+(?:[.,]\d+)?)/);
+            if (m) rating = m[1].replace(',', '.');
+        }
+    }
+    if (!rating && rawHtml) {
+        const m = rawHtml.match(/class=["'](?:rating-value|big)["']>([\d.,]+)</i) || rawHtml.match(/(\d+(?:[.,]\d+)?)\s*из\s*5/i);
+        if (m) rating = m[1].replace(',', '.');
+    }
+
+    let reviewsCount = null;
+    const revSelectors = [
+        '.profile-header-col-rating',
+        '.fxn-profile-rating .fxn-count',
+        '.fxn-profile-rating',
+        '.rating-mini-count',
+        '.reviews-count',
+        '.user-profile-rating',
+        'a[href*="/reviews"]'
+    ];
+    if (doc) {
+        for (const sel of revSelectors) {
+            const els = doc.querySelectorAll(sel);
+            for (const el of els) {
+                const txt = (el.textContent || '').trim();
+                if (!txt) continue;
+                const mWord = txt.match(/(?:Всего\s+)?(\d[\d\s\u00A0]*)\s*(?:отзыв|отзыва|отзывов|reviews?)/i);
+                if (mWord) {
+                    reviewsCount = mWord[1].replace(/[\s\u00A0]+/g, '');
+                    break;
+                }
+                if (el.matches('.fxn-count, .rating-mini-count, .reviews-count')) {
+                    const mNum = txt.match(/(\d[\d\s\u00A0]*)/);
+                    if (mNum) {
+                        reviewsCount = mNum[1].replace(/[\s\u00A0]+/g, '');
+                        break;
+                    }
+                }
+                if (/нет\s+отзывов|no\s+reviews/i.test(txt)) {
+                    reviewsCount = '0';
+                    break;
+                }
+            }
+            if (reviewsCount !== null) break;
+        }
+    }
+    if (reviewsCount === null && rawHtml) {
+        const mHtml = rawHtml.match(/(?:Всего\s+)?(\d[\d\s\u00A0]*)\s*(?:отзыв|отзыва|отзывов|reviews?)/i);
+        if (mHtml) {
+            reviewsCount = mHtml[1].replace(/[\s\u00A0]+/g, '');
+        }
+    }
+
+    const lotsCount = doc ? doc.querySelectorAll('.offer .tc-item').length : 0;
+    return { rating, reviewsCount, lotsCount };
 }
 
 /**
@@ -5017,18 +6285,19 @@ function fxnFormatNicknameEffectName(effect) {
 async function fxnFetchFpUserStats(userId) {
     if (!userId) return null;
     try {
+        let liveLotsCount = null;
+
         // 1. Если пользователь находится на своей странице профиля, считываем напрямую из DOM
         if (window.location.pathname.startsWith(`/users/${userId}`)) {
-            const rEl = document.querySelector('.rating .big, .user-profile-rating .big');
-            const revEl = document.querySelector('.reviews-count, a[href*="/reviews"]');
-            let rating = rEl ? rEl.textContent.trim().replace(/[^\d\.]/g, '') : null;
-            let reviews = null;
-            if (revEl) {
-                const m = revEl.textContent.match(/(\d[\d\s]*)/);
-                if (m) reviews = m[1].replace(/\s+/g, '');
-            }
-            if (rating || reviews) {
-                const stats = { rating: rating || '5.0', reviewsCount: reviews || '0', ts: Date.now() };
+            const live = fxnExtractFpProfileStats(document, '');
+            liveLotsCount = live.lotsCount;
+            if (live.reviewsCount !== null) {
+                const stats = {
+                    rating: live.rating || '5.0',
+                    reviewsCount: live.reviewsCount,
+                    lotsCount: live.lotsCount,
+                    ts: Date.now()
+                };
                 const api = typeof browser !== 'undefined' ? browser : chrome;
                 api?.storage?.local?.set({ foxen_user_fp_stats: stats });
                 return stats;
@@ -5043,29 +6312,12 @@ async function fxnFetchFpUserStats(userId) {
         if (!res.ok) return null;
         const html = await res.text();
         const doc = new DOMParser().parseFromString(html, 'text/html');
-
-        let rating = null;
-        const rEl = doc.querySelector('.rating .big, .user-profile-rating .big');
-        if (rEl) rating = rEl.textContent.trim().replace(/[^\d\.]/g, '');
-        if (!rating) {
-            const m = html.match(/class=["'](?:rating-value|big)["']>([\d\.]+)</i);
-            if (m) rating = m[1];
-        }
-
-        let reviews = null;
-        const revEl = doc.querySelector('.reviews-count, a[href*="/reviews"], .user-profile-rating');
-        if (revEl) {
-            const m = revEl.textContent.match(/(\d[\d\s]*)\s*(?:отзыв|отзыва|отзывов|reviews)/i);
-            if (m) reviews = m[1].replace(/\s+/g, '');
-        }
-        if (!reviews) {
-            const m = html.match(/(\d[\d\s]*)\s*(?:отзыв|отзыва|отзывов)/i);
-            if (m) reviews = m[1].replace(/\s+/g, '');
-        }
+        const extracted = fxnExtractFpProfileStats(doc, html);
 
         const stats = {
-            rating: rating || '5.0',
-            reviewsCount: reviews || '0',
+            rating: extracted.rating || '5.0',
+            reviewsCount: extracted.reviewsCount !== null ? extracted.reviewsCount : '0',
+            lotsCount: liveLotsCount !== null && liveLotsCount > 0 ? liveLotsCount : extracted.lotsCount,
             ts: Date.now()
         };
         const api = typeof browser !== 'undefined' ? browser : chrome;
@@ -5184,10 +6436,13 @@ async function fxnUpdateSidebarAccountWidget(popupEl) {
 
         const cachedStats = storeData?.foxen_user_fp_stats || null;
 
-        // Рендерим предварительные данные
-        const isPrem = Boolean(cached?.is_premium || cached?.subscription?.is_active);
-        const hasExpiry = Boolean(cached?.subscription?.expires_at);
-        const isLife = isPrem && !hasExpiry && Boolean(cached?.subscription?.is_lifetime || cached?.subscription?.plan_id === 'lifetime');
+        // Рендерим предварительные данные с проверкой срока действия и явной деактивации
+        const cachedSub = cached?.subscription || {};
+        const hasExpiry = Boolean(cachedSub.expires_at);
+        const isExpired = hasExpiry && (new Date(cachedSub.expires_at).getTime() <= Date.now());
+        const explicitlyInactive = cachedSub.is_active === false || cached?.is_premium === false;
+        const isPrem = !explicitlyInactive && !isExpired && Boolean(cached?.is_premium || cachedSub.is_active);
+        const isLife = isPrem && !hasExpiry && Boolean(cachedSub.is_lifetime || cachedSub.plan_id === 'lifetime');
 
         const initialData = {
             username: domUsername || cached?.fp_user || cached?.username || storeData?.fpCurrentUserInfo?.username || 'Пользователь FunPay',
@@ -5223,6 +6478,8 @@ async function fxnUpdateSidebarAccountWidget(popupEl) {
  */
 function fxnInitLotBannersCatalog(popupEl) {
     if (!popupEl || popupEl._fxnLotBannersCatalogInited) return;
+    const grid = popupEl.querySelector('#fxnBannerCardsGrid');
+    if (!grid) return;
     popupEl._fxnLotBannersCatalogInited = true;
 
     const availableNums = window.__foxenLotBannersNums || [
@@ -5232,33 +6489,25 @@ function fxnInitLotBannersCatalog(popupEl) {
         64, 65, 67, 68, 69, 70, 71, 72, 74, 75, 76, 77, 78, 80
     ];
 
-    const grid = popupEl.querySelector('#fxnBannerCardsGrid');
     const previewRow = popupEl.querySelector('#fxnBannerPreviewRow');
     const previewBadge = popupEl.querySelector('#fxnPreviewActiveBadge');
     const brightnessSlider = popupEl.querySelector('#fxnBannerBrightnessSlider');
     const brightnessVal = popupEl.querySelector('#fxnBannerBrightnessVal');
-    const modeSelect = popupEl.querySelector('#fxnBannerModeSelect');
     const searchInput = popupEl.querySelector('#fxnBannerSearchInput');
     const clearSearchBtn = popupEl.querySelector('#fxnBannerSearchClearBtn');
     const filterChips = popupEl.querySelectorAll('#fxnBannerFilterChips .fxn-chip');
     const totalCountEl = popupEl.querySelector('#fxnBannerTotalCount');
-    const customInput = popupEl.querySelector('#fxnCustomBannerInput');
-    const customApplyBtn = popupEl.querySelector('#fxnCustomBannerApplyBtn');
     const enableToggle = popupEl.querySelector('#fxnOfferBannersToggle');
 
     const storage = (typeof browser !== 'undefined' ? browser : chrome).storage;
     const api = (typeof browser !== 'undefined' && browser.runtime?.getURL) ? browser : chrome;
 
     function getBannerUrl(num) {
-        try {
-            return api.runtime.getURL(`content/banners/banner${num}.png`);
-        } catch (_) {
-            return `content/banners/banner${num}.png`;
-        }
+        return `https://cdn.foxen.cc/download/Catalog/LotBanners/banner${num}.webp`;
     }
 
     let activeBannerId = 'banner11';
-    let currentBrightness = 95;
+    let currentBrightness = 70;
     let currentFilterRange = 'all';
     let currentSearchQuery = '';
 
@@ -5266,8 +6515,9 @@ function fxnInitLotBannersCatalog(popupEl) {
         if (!previewRow) return;
         const targetBg = bannerUrl ? `url("${bannerUrl.replace(/"/g, '%22')}")` : 'none';
         previewRow.style.setProperty('--fxn-lot-banner-url', targetBg);
-        previewRow.style.setProperty('background-image', targetBg, 'important');
-        previewRow.style.setProperty('filter', `brightness(${(currentBrightness / 100).toFixed(2)})`, 'important');
+        previewRow.style.setProperty('--fxn-lot-banner-opacity', (currentBrightness / 100).toFixed(2));
+        previewRow.style.removeProperty('background-image');
+        previewRow.style.removeProperty('filter');
         if (previewBadge) {
             previewBadge.textContent = label || 'Баннер выбран';
         }
@@ -5370,66 +6620,60 @@ function fxnInitLotBannersCatalog(popupEl) {
     }
 
     if (storage?.local) {
-        storage.local.get([
+        Promise.resolve(storage.local.get([
             'offerBannersEnabled',
             'fxn_my_lot_banner',
-            'fxn_my_lot_banner_custom_url',
-            'fxn_lot_banner_brightness',
-            'fxn_lot_banners_mode'
-        ], res => {
-            if (res.offerBannersEnabled !== undefined && enableToggle) {
-                enableToggle.checked = res.offerBannersEnabled !== false;
+            'fxn_lot_banner_brightness'
+        ])).then(res => {
+            if (res?.offerBannersEnabled !== undefined && enableToggle) {
+                enableToggle.classList.toggle('on', res.offerBannersEnabled !== false);
             }
-            if (res.fxn_my_lot_banner) {
-                activeBannerId = res.fxn_my_lot_banner;
+            if (res?.fxn_my_lot_banner) {
+                activeBannerId = res.fxn_my_lot_banner === 'custom' ? 'banner11' : res.fxn_my_lot_banner;
             }
-            if (res.fxn_lot_banner_brightness !== undefined) {
-                currentBrightness = parseInt(res.fxn_lot_banner_brightness, 10) || 95;
+            if (res?.fxn_lot_banner_brightness !== undefined) {
+                currentBrightness = parseInt(res.fxn_lot_banner_brightness, 10) || 70;
                 if (brightnessSlider) brightnessSlider.value = currentBrightness;
                 if (brightnessVal) brightnessVal.textContent = `${currentBrightness}%`;
             }
-            if (res.fxn_lot_banners_mode && modeSelect) {
-                modeSelect.value = res.fxn_lot_banners_mode;
-            }
-            if (res.fxn_my_lot_banner_custom_url && customInput) {
-                customInput.value = res.fxn_my_lot_banner_custom_url;
+            if (brightnessSlider && typeof window.updateFoxenSliderFill === 'function') {
+                window.updateFoxenSliderFill(brightnessSlider);
             }
 
             const m = activeBannerId.match(/^banner(\d+)$/i);
             const num = m ? parseInt(m[1], 10) : 11;
             updatePreview(getBannerUrl(num), `Баннер #${num}`);
             renderCards();
-        });
+        }).catch(() => {});
     } else {
+        if (brightnessSlider && typeof window.updateFoxenSliderFill === 'function') {
+            window.updateFoxenSliderFill(brightnessSlider);
+        }
         renderCards();
     }
 
     if (brightnessSlider) {
         brightnessSlider.addEventListener('input', (e) => {
-            currentBrightness = parseInt(e.target.value, 10) || 95;
+            currentBrightness = parseInt(e.target.value, 10) || 70;
+            const opacityVal = (currentBrightness / 100).toFixed(2);
             if (brightnessVal) brightnessVal.textContent = `${currentBrightness}%`;
             if (previewRow) {
-                previewRow.style.setProperty('filter', `brightness(${(currentBrightness / 100).toFixed(2)})`, 'important');
+                previewRow.style.setProperty('--fxn-lot-banner-opacity', opacityVal);
+                previewRow.style.removeProperty('filter');
             }
             if (document.documentElement) {
-                document.documentElement.style.setProperty('--fxn-lot-banner-opacity', (currentBrightness / 100).toFixed(2));
+                document.documentElement.style.setProperty('--fxn-lot-banner-opacity', opacityVal);
             }
             storage?.local?.set({ fxn_lot_banner_brightness: currentBrightness });
         });
     }
 
-    if (modeSelect) {
-        modeSelect.addEventListener('change', (e) => {
-            storage?.local?.set({ fxn_lot_banners_mode: e.target.value });
-            if (typeof window.__foxenApplyLotBanners === 'function') {
-                window.__foxenApplyLotBanners();
-            }
-        });
-    }
-
     if (enableToggle) {
         enableToggle.addEventListener('change', (e) => {
-            storage?.local?.set({ offerBannersEnabled: e.target.checked });
+            const isOn = (e.detail && typeof e.detail.checked === 'boolean')
+                ? e.detail.checked
+                : enableToggle.classList.contains('on');
+            storage?.local?.set({ offerBannersEnabled: isOn });
             if (typeof window.__foxenApplyLotBanners === 'function') {
                 window.__foxenApplyLotBanners();
             }
@@ -5463,22 +6707,6 @@ function fxnInitLotBannersCatalog(popupEl) {
             renderCards();
         });
     });
-
-    if (customApplyBtn && customInput) {
-        customApplyBtn.addEventListener('click', () => {
-            const url = customInput.value.trim();
-            if (!url) return;
-            activeBannerId = 'custom';
-            storage?.local?.set({
-                fxn_my_lot_banner: 'custom',
-                fxn_my_lot_banner_custom_url: url
-            });
-            updatePreview(url, 'Пользовательский URL');
-            if (typeof window.__foxenApplyLotBanners === 'function') {
-                window.__foxenApplyLotBanners();
-            }
-        });
-    }
 }
 
 /**
@@ -5519,6 +6747,23 @@ function fxnInitSidebarProfileModal(popupEl) {
         };
     }
 
+    popupEl.querySelectorAll('.fxn-free-gift-activate-btn').forEach((btn) => {
+        btn.addEventListener('click', (e) => {
+            e.preventDefault();
+            if (typeof window.switchFoxenPanel === 'function') {
+                window.switchFoxenPanel('profile');
+            }
+            fxnRefreshSidebarProfileData(popupEl, false);
+            setTimeout(() => {
+                const input = popupEl.querySelector('#fxnLicenseKeyInput');
+                if (input) {
+                    input.focus();
+                    input.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                }
+            }, 80);
+        });
+    });
+
     // Принудительное обновление данных из БД
     if (refreshBtn) {
         refreshBtn.addEventListener('click', (e) => {
@@ -5527,24 +6772,24 @@ function fxnInitSidebarProfileModal(popupEl) {
         });
     }
 
-    // Копирование Foxen ID в буфер обмена с тактильной обратной связью
+    // Копирование FunPay ID в буфер обмена с тактильной обратной связью
     if (copyIdBtn) {
         copyIdBtn.addEventListener('click', async (e) => {
             e.stopPropagation();
-            const idTag = popupEl.querySelector('#fxnProfileFoxenId, #fxnSpmFoxenId');
+            const idTag = popupEl.querySelector('#fxnProfileFpUserId, #fxnSpmFpUserId');
             const idText = idTag ? idTag.textContent.trim() : '';
             if (!idText || idText === '—') return;
 
             try {
                 await navigator.clipboard.writeText(idText);
-                const icon = copyIdBtn.querySelector('.material-symbols-rounded');
+                const icon = copyIdBtn.querySelector('.copy-icon') || copyIdBtn.querySelector('.material-symbols-rounded');
                 if (icon) {
                     const prev = icon.textContent;
                     icon.textContent = 'check';
-                    copyIdBtn.style.color = '#10b981';
+                    copyIdBtn.classList.add('is-copied');
                     setTimeout(() => {
                         icon.textContent = prev;
-                        copyIdBtn.style.color = '';
+                        copyIdBtn.classList.remove('is-copied');
                     }, 1800);
                 }
             } catch (_) {}
@@ -5562,10 +6807,7 @@ function fxnInitSidebarProfileModal(popupEl) {
             if (!rawKey) {
                 if (feedbackEl) {
                     feedbackEl.textContent = 'Пожалуйста, введите лицензионный ключ (FXN-M01-...)';
-                    feedbackEl.style.display = 'block';
-                    feedbackEl.style.background = 'rgba(239, 68, 68, 0.15)';
-                    feedbackEl.style.color = '#ef4444';
-                    feedbackEl.style.border = '1px solid rgba(239, 68, 68, 0.3)';
+                    feedbackEl.className = 'fxn-license-feedback is-error';
                 }
                 licenseInput.focus();
                 return;
@@ -5589,10 +6831,7 @@ function fxnInitSidebarProfileModal(popupEl) {
             if (!funpayId || funpayId === '—') {
                 if (feedbackEl) {
                     feedbackEl.textContent = 'Не удалось определить ваш FunPay ID. Пожалуйста, откройте любую страницу FunPay под своим аккаунтом.';
-                    feedbackEl.style.display = 'block';
-                    feedbackEl.style.background = 'rgba(239, 68, 68, 0.15)';
-                    feedbackEl.style.color = '#ef4444';
-                    feedbackEl.style.border = '1px solid rgba(239, 68, 68, 0.3)';
+                    feedbackEl.className = 'fxn-license-feedback is-error';
                 }
                 return;
             }
@@ -5601,8 +6840,8 @@ function fxnInitSidebarProfileModal(popupEl) {
             const username = usernameEl ? usernameEl.textContent.trim() : '';
 
             redeemKeyBtn.disabled = true;
-            redeemKeyBtn.innerHTML = '<span class="material-symbols-rounded fxn-spm-spinning" style="font-size:16px;">progress_activity</span><span>Активация...</span>';
-            if (feedbackEl) feedbackEl.style.display = 'none';
+            redeemKeyBtn.innerHTML = '<span class="material-symbols-rounded fxn-spm-spinning">progress_activity</span><span>Активация...</span>';
+            if (feedbackEl) feedbackEl.className = 'fxn-license-feedback';
 
             try {
                 const redeemFn = window.fxnRedeemLicenseKey;
@@ -5613,24 +6852,16 @@ function fxnInitSidebarProfileModal(popupEl) {
                 licenseInput.value = '';
                 if (feedbackEl) {
                     feedbackEl.textContent = result.message || 'Лицензионный ключ успешно активирован! Foxen Premium включен 👑';
-                    feedbackEl.style.display = 'block';
-                    feedbackEl.style.background = 'rgba(16, 185, 129, 0.15)';
-                    feedbackEl.style.color = '#10b981';
-                    feedbackEl.style.border = '1px solid rgba(16, 185, 129, 0.3)';
+                    feedbackEl.className = 'fxn-license-feedback is-success';
                 }
                 if (typeof showNotification === 'function') {
                     showNotification(result.message || 'Foxen Premium успешно активирован! 👑', false);
                 }
-                setTimeout(() => {
-                    fxnRefreshSidebarProfileData(popupEl, true);
-                }, 400);
+                fxnRefreshSidebarProfileData(popupEl, false);
             } catch (err) {
                 if (feedbackEl) {
                     feedbackEl.textContent = err.message || 'Ошибка активации ключа. Проверьте правильность ввода.';
-                    feedbackEl.style.display = 'block';
-                    feedbackEl.style.background = 'rgba(239, 68, 68, 0.15)';
-                    feedbackEl.style.color = '#ef4444';
-                    feedbackEl.style.border = '1px solid rgba(239, 68, 68, 0.3)';
+                    feedbackEl.className = 'fxn-license-feedback is-error';
                 }
             } finally {
                 redeemKeyBtn.disabled = false;
@@ -5652,15 +6883,13 @@ function fxnInitSidebarProfileModal(popupEl) {
         });
     }
 
-    // Интерактивный переход к странице эффектов при клике на строку «Эффект ника»
+    // Прокрутка к редактору кастомного ника внутри вкладки «Профиль»
     if (effectRow) {
         effectRow.addEventListener('click', (e) => {
             e.stopPropagation();
-            const effectsItem = popupEl.querySelector('.nav-subitem[data-target="effects"]');
-            if (effectsItem) {
-                effectsItem.click();
-            } else if (typeof window.switchFoxenPanel === 'function') {
-                window.switchFoxenPanel('effects');
+            const groupEl = popupEl.querySelector('#fxnNicknameFxGroup');
+            if (groupEl) {
+                groupEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
             }
         });
     }
@@ -5766,7 +6995,7 @@ function fxnRenderSidebarProfileUI(popupEl, data) {
 
     const sbSub = popupEl.querySelector('#fxnSidebarSub');
     if (sbSub) {
-        sbSub.textContent = (foxenId && foxenId !== '—' && foxenId !== 'FX-000000') ? foxenId : 'Foxen active';
+        sbSub.textContent = userId ? `ID ${userId}` : 'FunPay ID';
     }
 
     // 2. Обновляем раздел профиля и превью
@@ -5811,6 +7040,10 @@ function fxnRenderSidebarProfileUI(popupEl, data) {
 
     popupEl.querySelectorAll('#fxnProfileSubStatus, #fxnSpmSubStatus').forEach(el => {
         el.textContent = validActive ? (isLifetime ? 'Бессрочно' : 'Активна') : 'Не активна';
+    });
+
+    popupEl.querySelectorAll('.fxn-free-gift-banner').forEach(el => {
+        el.style.display = validActive ? 'none' : '';
     });
 
     popupEl.querySelectorAll('#fxnProfileStatusDot, #fxnSpmStatusDot').forEach(el => {
@@ -5900,6 +7133,10 @@ function fxnRenderSidebarProfileUI(popupEl, data) {
     popupEl.querySelectorAll('#fxnProfileReviewsVal, #fxnSpmReviewsVal').forEach(el => {
         el.textContent = (data.reviewsCount !== null && data.reviewsCount !== undefined) ? String(data.reviewsCount) : '—';
     });
+
+    popupEl.querySelectorAll('#fxnProfileLotsVal').forEach(el => {
+        el.textContent = (data.lotsCount !== null && data.lotsCount !== undefined) ? String(data.lotsCount) : '—';
+    });
 }
 
 /**
@@ -5908,9 +7145,9 @@ function fxnRenderSidebarProfileUI(popupEl, data) {
 async function fxnRefreshSidebarProfileData(popupEl, isManual = false) {
     if (!popupEl) return;
 
-    const refreshBtn = popupEl.querySelector('#fxnSpmRefreshBtn');
-    if (isManual && refreshBtn) {
-        refreshBtn.classList.add('fxn-spm-spinning');
+    const refreshEls = popupEl.querySelectorAll('#fxnProfileRefreshBtn .fxn-refresh-icon, #fxnSpmRefreshBtn');
+    if (isManual) {
+        refreshEls.forEach(el => el.classList.add('fxn-spm-spinning'));
     }
 
     try {
@@ -5995,7 +7232,7 @@ async function fxnRefreshSidebarProfileData(popupEl, isManual = false) {
 
         const identifier = userId || username || cached?.fp_user || cached?.username || cached?.foxen_id;
         if (!identifier) {
-            if (isManual && refreshBtn) refreshBtn.classList.remove('fxn-spm-spinning');
+            if (isManual) refreshEls.forEach(el => el.classList.remove('fxn-spm-spinning'));
             return;
         }
 
@@ -6008,7 +7245,7 @@ async function fxnRefreshSidebarProfileData(popupEl, isManual = false) {
         // Запрос статуса подписки через Cloudflare Worker (/api/check-premium) & Upstash Redis
         if (typeof fxnCheckPremium === 'function' && userId) {
             try {
-                freshProfile = await fxnCheckPremium(userId, username);
+                freshProfile = await fxnCheckPremium(userId, username, { fresh: Boolean(isManual) });
             } catch (_) {}
         }
         if (!freshProfile && typeof fxnFetchProfileByFpUser === 'function') {
@@ -6019,7 +7256,7 @@ async function fxnRefreshSidebarProfileData(popupEl, isManual = false) {
 
         if (!freshProfile) {
             try {
-                const apiRes = await fetch(`https://api.foxen.site/api/users/${encodeURIComponent(identifier)}`, {
+                const apiRes = await fetch(`https://api.foxen.cc/api/users/${encodeURIComponent(identifier)}`, {
                     credentials: 'omit',
                     headers: { 'Accept': 'application/json' }
                 });
@@ -6085,7 +7322,8 @@ async function fxnRefreshSidebarProfileData(popupEl, isManual = false) {
             const rawSub = freshProfile.subscription || {};
             const hasExpiry = Boolean(rawSub.expires_at);
             const isExpired = hasExpiry && (new Date(rawSub.expires_at).getTime() <= Date.now());
-            const isPrem = Boolean((freshProfile.is_premium || rawSub.is_active) && !isExpired);
+            const explicitlyInactive = rawSub.is_active === false;
+            const isPrem = !explicitlyInactive && !isExpired && Boolean(freshProfile.is_premium || rawSub.is_active);
             const isLife = Boolean(isPrem && !hasExpiry && (rawSub.is_lifetime || rawSub.plan_id === 'lifetime'));
 
             const normalizedSub = {
@@ -6111,7 +7349,8 @@ async function fxnRefreshSidebarProfileData(popupEl, isManual = false) {
                 nicknameEffect: myEff || freshProfile.nickname_effect || null,
                 createdAt: freshProfile.CREATED_AT || freshProfile.created_at || null,
                 rating: liveStats?.rating || null,
-                reviewsCount: liveStats?.reviewsCount || null
+                reviewsCount: liveStats?.reviewsCount || null,
+                lotsCount: liveStats?.lotsCount ?? null
             };
 
             if (domAvatar && domAvatar.startsWith('http') && !domAvatar.includes('layout/avatar.png')) {
@@ -6119,21 +7358,6 @@ async function fxnRefreshSidebarProfileData(popupEl, isManual = false) {
                     freshProfile.avatar_url = domAvatar;
                     normalized.avatar = domAvatar;
                 }
-                // Асинхронно синхронизируем свежую аватарку через API
-                (async () => {
-                    try {
-                        await fetch('https://api.foxen.site/api/link/confirm', {
-                            method: 'POST',
-                            headers: { 'Content-Type': 'application/json' },
-                            body: JSON.stringify({
-                                fp_user_id: normalized.userId,
-                                foxen_id: normalized.foxenId,
-                                avatar_url: domAvatar
-                            })
-                        });
-                        console.log('[Foxen Profile] Synchronized updated avatar_url via API:', domAvatar);
-                    } catch(err) {}
-                })();
             }
 
             fxnRenderSidebarProfileUI(popupEl, normalized);
@@ -6171,8 +7395,12 @@ async function fxnRefreshSidebarProfileData(popupEl, isManual = false) {
                     assignedFoxenId = '—';
                 }
             }
-            const isPrem = Boolean(cached?.is_premium || cached?.subscription?.is_active);
-            const isLife = Boolean(cached?.subscription?.is_lifetime);
+            const cachedSub = cached?.subscription || {};
+            const hasExpiry = Boolean(cachedSub.expires_at);
+            const isExpired = hasExpiry && (new Date(cachedSub.expires_at).getTime() <= Date.now());
+            const explicitlyInactive = cachedSub.is_active === false || cached?.is_premium === false;
+            const isPrem = !explicitlyInactive && !isExpired && Boolean(cached?.is_premium || cachedSub.is_active);
+            const isLife = isPrem && !hasExpiry && Boolean(cachedSub.is_lifetime || cachedSub.plan_id === 'lifetime');
             const normalized = {
                 username: username || cached?.fp_user || cached?.username || 'Пользователь FunPay',
                 avatar: domAvatar || cached?.avatar_url || null,
@@ -6193,7 +7421,8 @@ async function fxnRefreshSidebarProfileData(popupEl, isManual = false) {
                 nicknameEffect: myEff,
                 createdAt: cached?.created_at || null,
                 rating: liveStats?.rating || null,
-                reviewsCount: liveStats?.reviewsCount || null
+                reviewsCount: liveStats?.reviewsCount || null,
+                lotsCount: liveStats?.lotsCount ?? null
             };
             fxnRenderSidebarProfileUI(popupEl, normalized);
             if (storage && storage.local) {
@@ -6207,9 +7436,9 @@ async function fxnRefreshSidebarProfileData(popupEl, isManual = false) {
     } catch (e) {
         console.warn('[Foxen Profile] Error refreshing data:', e);
     } finally {
-        if (refreshBtn) {
+        if (refreshEls.length) {
             setTimeout(() => {
-                refreshBtn.classList.remove('fxn-spm-spinning');
+                refreshEls.forEach(el => el.classList.remove('fxn-spm-spinning'));
             }, 300);
         }
     }

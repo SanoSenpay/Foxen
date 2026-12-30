@@ -1089,13 +1089,18 @@
         setupSubmitListener();
         setupHotkeys();
 
+        let obsTimer = null;
         const observer = new MutationObserver(() => {
-            if (document.querySelector('.chat-form-input') && !document.getElementById('fxn-chat-translate-btn')) {
-                installChatTranslateButton();
-            }
+            if (obsTimer) return;
+            obsTimer = setTimeout(() => {
+                obsTimer = null;
+                if (document.querySelector('.chat-form-input') && !document.getElementById('fxn-chat-translate-btn')) {
+                    installChatTranslateButton();
+                }
+            }, 250);
         });
 
-        observer.observe(document.body, { childList: true, subtree: true });
+        observer.observe(document.getElementById('content') || document.body, { childList: true, subtree: true });
     }
 
     if (document.readyState === 'loading') {

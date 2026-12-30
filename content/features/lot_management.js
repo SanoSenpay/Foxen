@@ -114,28 +114,41 @@ function initializeLotManagement() {
             displayPinnedLotsOnLoad();
         }
 
-        const selectBtn = $('<button type="button" class="fp-header-action-btn" id="foxen-select-lots-btn"><span class="material-symbols-rounded" style="font-size:18px;">checklist</span><span>Выбрать</span></button>');
-        const reactivateBtn = $('<button type="button" class="fp-header-action-btn" id="foxen-reactivate-lots-btn"><span class="material-symbols-rounded" style="font-size:18px;">history</span><span>Включить лоты</span></button>');
+        const SVG_ICONS = {
+            checklist: '<svg class="fxn-hdr-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="6" height="6" rx="1.2"/><path d="m4.5 8 1.2 1.2L8 6.8"/><line x1="13" y1="8" x2="21" y2="8"/><line x1="13" y1="16" x2="21" y2="16"/><rect x="3" y="13" width="6" height="6" rx="1.2"/></svg>',
+            history: '<svg class="fxn-hdr-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/></svg>',
+            selectAll: '<svg class="fxn-hdr-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3" stroke-dasharray="3 2.5"/><path d="m8.5 12 2.5 2.5 4.8-5"/></svg>',
+            play: '<svg class="fxn-hdr-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><polygon points="10 8.5 16 12 10 15.5 10 8.5" fill="currentColor" stroke="none"/></svg>',
+            trash: '<svg class="fxn-hdr-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4a1.5 1.5 0 0 1 1.5-1.5h5A1.5 1.5 0 0 1 16 4v2"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg>',
+            close: '<svg class="fxn-hdr-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>'
+        };
+
+        const selectBtn = $(`<button type="button" class="fp-header-action-btn" id="foxen-select-lots-btn">${SVG_ICONS.checklist}<span>Выбрать</span></button>`);
+        const reactivateBtn = $(`<button type="button" class="fp-header-action-btn" id="foxen-reactivate-lots-btn">${SVG_ICONS.history}<span>Включить лоты</span></button>`);
 
         const controlsContainer = $(`
             <div id="foxen-selection-controls">
-                <button type="button" class="fp-header-action-btn" id="foxen-select-all-btn"><span class="material-symbols-rounded" style="font-size:18px;">select_all</span><span>Выбрать все</span></button>
-                <button type="button" class="fp-header-action-btn fp-btn-danger" id="foxen-delete-inactive-btn" title="Удалить неактивные лоты"><span class="material-symbols-rounded" style="font-size:18px;">delete_sweep</span><span>Удалить неактивные</span></button>
-                <button type="button" class="fp-header-action-btn" id="foxen-cancel-selection"><span class="material-symbols-rounded" style="font-size:18px;">close</span><span>Отмена</span></button>
+                <button type="button" class="fp-header-action-btn" id="foxen-select-all-btn">${SVG_ICONS.selectAll}<span>Выбрать все</span></button>
+                <button type="button" class="fp-header-action-btn" id="foxen-activate-all-inactive-btn" title="Включить все неактивные лоты">${SVG_ICONS.play}<span>Включить неактивные</span></button>
+                <button type="button" class="fp-header-action-btn fp-btn-danger" id="foxen-delete-inactive-btn" title="Удалить неактивные лоты">${SVG_ICONS.trash}<span>Удалить неактивные</span></button>
+                <button type="button" class="fp-header-action-btn" id="foxen-cancel-selection">${SVG_ICONS.close}<span>Отмена</span></button>
             </div>
         `);
 
         if (isForeignClone) {
-            controlsContainer.find('#foxen-delete-inactive-btn').hide();
+            controlsContainer.find('#foxen-delete-inactive-btn, #foxen-activate-all-inactive-btn').hide();
         }
 
         if (isProfileSalesPage) {
             const offersHeader = $(Array.from(document.querySelectorAll('h5.mb10.text-bold')).find(h => h.textContent.trim() === 'Предложения' || h.textContent.trim() === 'Отзывы'));
             if (offersHeader.length) {
+                offersHeader.addClass('fxn-profile-offers-head');
                 selectBtn.removeClass('btn-block');
+                const headActions = $('<span class="fxn-profile-head-actions"></span>').append(selectBtn);
                 controlsContainer.addClass('foxen-selection-controls-profile');
-                // На профилях кнопку «Включить лоты» не показываем — только «Выбрать».
-                offersHeader.append(selectBtn, controlsContainer.hide());
+                // На профилях кнопку «Включить лоты» не показываем — только «Выбрать» (и «Поднять все лоты» перед ней).
+                offersHeader.append(headActions);
+                offersHeader.after(controlsContainer.hide());
             }
         } else if (isCategoryTradePage) {
             $('body').addClass('fp-category-trade-page');
@@ -189,6 +202,43 @@ function initializeLotManagement() {
             const checked = $('.tc-item .lot-box input:checked').length;
             const shouldCheck = checked < total;
             $('.lot-box input').prop('checked', shouldCheck).trigger('change');
+        });
+
+        controlsContainer.find('#foxen-activate-all-inactive-btn').on('click', function() {
+            if (typeof window.fxnOpenInactiveLotsModal !== 'function') {
+                if (typeof showNotification === 'function') showNotification('Модуль неактивных лотов не загружен', true);
+                return;
+            }
+
+            if (isCategoryTradePage) {
+                const $allInactive = $('.tc-item.warning, .fxn-inactive-lots-table .tc-item');
+                const inactiveLots = [];
+                const seenIds = new Set();
+                const nodeMatch = window.location.pathname.match(/\/lots\/(\d+)/);
+                const pageNodeId = nodeMatch ? nodeMatch[1] : '';
+                const categoryName = ($('h1.page-header .inside, h1 .inside, h1.page-header').first().text() || '').replace(/\s+/g, ' ').trim();
+
+                $allInactive.each(function() {
+                    const $item = $(this);
+                    const href = $item.attr('href') || '';
+                    const m = href.match(/(?:offer=|id=)(\d+)/) || ($item.data('offer') ? [null, $item.data('offer')] : null);
+                    const offerId = m ? String(m[1]) : null;
+                    const nm = href.match(/[?&]node=(\d+)/);
+                    const nodeId = nm ? nm[1] : pageNodeId;
+                    const title = ($item.find('.tc-desc-text').text() || $item.find('.tc-item-title').text() || 'Лот #' + offerId).trim();
+                    const priceText = ($item.find('.tc-price').text() || '').replace(/\s+/g, ' ').trim();
+                    if (offerId && !seenIds.has(offerId)) {
+                        seenIds.add(offerId);
+                        inactiveLots.push({ offerId, nodeId, title, categoryName, priceText });
+                    }
+                });
+
+                window.fxnOpenInactiveLotsModal({ preloadedLots: inactiveLots });
+                return;
+            }
+
+            // На своём профиле: сканируем все категории и открываем окно с выбором
+            window.fxnOpenInactiveLotsModal();
         });
 
         controlsContainer.find('#foxen-delete-inactive-btn').on('click', function() {
@@ -780,7 +830,7 @@ function setupActionProcessing() {
             await new Promise(resolve => setTimeout(resolve, 700));
         }
 
-        const actionTextMap = { 'delete': 'Удалено', 'duplicate': 'Дублировано', 'deactivate': 'Отключено' };
+        const actionTextMap = { 'delete': 'Удалено', 'duplicate': 'Дублировано', 'deactivate': 'Отключено', 'activate': 'Включено' };
         const finalText = `Завершено. ${actionTextMap[actionType]}: ${successCount}, ошибки: ${errorCount}.`;
 
         if (errorCount === 0) {
@@ -977,7 +1027,10 @@ function createReactivationPopup() {
             <div class="fp-reactivate-popup">
                 <div class="fp-reactivate-popup-header">
                     <h3>Включить лоты</h3>
-                    <button class="fp-reactivate-popup-close">&times;</button>
+                    <div style="display:flex;align-items:center;gap:8px;">
+                        <button type="button" class="fp-reactivate-btn" id="fp-reactivate-all-btn" style="padding:5px 12px;font-size:12px;">Включить все</button>
+                        <button class="fp-reactivate-popup-close">&times;</button>
+                    </div>
                 </div>
                 <ul class="fp-reactivate-list"></ul>
             </div>
@@ -989,6 +1042,29 @@ function createReactivationPopup() {
         if ($(e.target).is('#fp-reactivate-popup-overlay') || $(e.target).is('.fp-reactivate-popup-close')) {
             $(this).fadeOut(200);
         }
+    });
+
+    $('#fp-reactivate-all-btn').on('click', async function() {
+        const $allBtn = $(this);
+        const $items = $('.fp-reactivate-list .fp-reactivate-item');
+        if ($items.length === 0) return;
+        const count = $items.length;
+        if (!confirm(`Включить все отключённые лоты (${count} шт.)?`)) return;
+
+        $allBtn.prop('disabled', true);
+        let done = 0;
+        for (const el of $items.toArray()) {
+            const $item = $(el);
+            const btn = $item.find('.fp-reactivate-btn')[0];
+            const offerId = $item.attr('data-offer-id');
+            const nodeId = $item.attr('data-node-id');
+            if (!btn || !offerId) continue;
+            done++;
+            $allBtn.text(`Включение ${done}/${count}...`);
+            await reactivateLot(offerId, nodeId, btn);
+            await new Promise(r => setTimeout(r, 550));
+        }
+        $allBtn.prop('disabled', false).text('Включить все');
     });
     
     $('.fp-reactivate-list').on('click', '.fp-reactivate-btn', function() {

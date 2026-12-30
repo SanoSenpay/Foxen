@@ -63,7 +63,7 @@ function findMonthIndex(str) {
 }
 
 function parseFunPayDate(dateString) {
-    if (!dateString) return Date.now();
+    if (!dateString) return 0;
     const now = new Date();
     const MSK_OFFSET_MS = 3 * 60 * 60 * 1000;
     const mskNowDate = new Date(now.getTime() + MSK_OFFSET_MS); // компоненты .getUTC* = MSK
@@ -71,32 +71,7 @@ function parseFunPayDate(dateString) {
     const currentMonth = mskNowDate.getUTCMonth();
     const normalizedDate = dateString.trim().toLowerCase().replace(/\s+/g, ' ');
 
-    // 1. Относительные даты ("2 недели назад", "месяц назад", "1 год назад", "5 дней назад", "2 часа назад")
-    const relMinMatch = normalizedDate.match(/(\d+)\s*(?:мин|минут\w*)\s*назад/i);
-    if (relMinMatch) return now.getTime() - parseInt(relMinMatch[1], 10) * 60 * 1000;
-
-    const relHourMatch = normalizedDate.match(/(\d+)\s*(?:ч|час\w*)\s*назад/i);
-    if (relHourMatch) return now.getTime() - parseInt(relHourMatch[1], 10) * 3600 * 1000;
-
-    const relDayMatch = normalizedDate.match(/(\d+)\s*(?:дн\w*|день|дня)\s*назад/i);
-    if (relDayMatch) return now.getTime() - parseInt(relDayMatch[1], 10) * 86400 * 1000;
-
-    const relWeekMatch = normalizedDate.match(/(\d+)\s*(?:нед\w*|недел\w*)\s*назад/i);
-    if (relWeekMatch) return now.getTime() - parseInt(relWeekMatch[1], 10) * 7 * 86400 * 1000;
-
-    const relMonthMatch = normalizedDate.match(/(?:(\d+)\s*)?(?:мес\w*|месяц\w*)\s*назад/i);
-    if (relMonthMatch && !normalizedDate.includes(':')) {
-        const count = relMonthMatch[1] ? parseInt(relMonthMatch[1], 10) : 1;
-        return now.getTime() - count * 30 * 86400 * 1000;
-    }
-
-    const relYearMatch = normalizedDate.match(/(?:(\d+)\s*)?(?:год\w*|лет)\s*назад/i);
-    if (relYearMatch && !normalizedDate.includes(':')) {
-        const count = relYearMatch[1] ? parseInt(relYearMatch[1], 10) : 1;
-        return now.getTime() - count * 365 * 86400 * 1000;
-    }
-
-    // 2. Сегодня / Вчера
+    // 1. Сегодня / Вчера (проверяем абсолютные даты раньше относительных)
     if (normalizedDate.includes("сегодня") || normalizedDate.includes("today")) {
         const match = normalizedDate.match(/(?:сегодня|today)[,\s]+(?:в\s+|at\s+)?(\d{1,2}):(\d{2})/i);
         const hours = match ? parseInt(match[1], 10) : 0;
@@ -112,7 +87,7 @@ function parseFunPayDate(dateString) {
         return Date.UTC(mskYesterday.getUTCFullYear(), mskYesterday.getUTCMonth(), mskYesterday.getUTCDate(), hours, minutes) - MSK_OFFSET_MS;
     }
 
-    // 3. Формат "15 мая 2025, 14:30", "15 мая 2025 г., 14:30", "15 мая, 14:30", "15 мая 2025", "15 мая 2025 г."
+    // 2. Формат "15 мая 2025, 14:30", "15 мая 2025 г., 14:30", "15 мая, 14:30", "15 мая 2025", "15 мая 2025 г."
     const textDateMatch = normalizedDate.match(/(\d{1,2})\s+([a-zа-яё.]+?)(?:\s+(\d{4}))?(?:\s*г\.?)?(?:[,\s]+(?:в\s+|at\s+)?(\d{1,2}):(\d{2}))?(?:\s|$)/i);
     if (textDateMatch) {
         const day = parseInt(textDateMatch[1], 10);
@@ -125,7 +100,7 @@ function parseFunPayDate(dateString) {
         }
     }
 
-    // 4. Цифровой формат: "15.05.2025, 14:30", "15.05.2025", "15.05.25"
+    // 3. Цифровой формат: "15.05.2025, 14:30", "15.05.2025", "15.05.25"
     const numDateMatch = normalizedDate.match(/(\d{1,2})[./](\d{1,2})(?:[./](\d{2,4}))?(?:[,\s]+(?:в\s+|at\s+)?(\d{1,2}):(\d{2}))?/);
     if (numDateMatch) {
         const day = parseInt(numDateMatch[1], 10);
@@ -144,7 +119,34 @@ function parseFunPayDate(dateString) {
         }
     }
 
-    return Date.UTC(currentYear, currentMonth, 1, 0, 0) - MSK_OFFSET_MS;
+    // 4. Относительные даты (только если нет двоеточия/точного времени)
+    if (!normalizedDate.includes(':')) {
+        const relMinMatch = normalizedDate.match(/(\d+)\s*(?:мин|минут\w*)\s*назад/i);
+        if (relMinMatch) return now.getTime() - parseInt(relMinMatch[1], 10) * 60 * 1000;
+
+        const relHourMatch = normalizedDate.match(/(\d+)\s*(?:ч|час\w*)\s*назад/i);
+        if (relHourMatch) return now.getTime() - parseInt(relHourMatch[1], 10) * 3600 * 1000;
+
+        const relDayMatch = normalizedDate.match(/(\d+)\s*(?:дн\w*|день|дня)\s*назад/i);
+        if (relDayMatch) return now.getTime() - parseInt(relDayMatch[1], 10) * 86400 * 1000;
+
+        const relWeekMatch = normalizedDate.match(/(\d+)\s*(?:нед\w*|недел\w*)\s*назад/i);
+        if (relWeekMatch) return now.getTime() - parseInt(relWeekMatch[1], 10) * 7 * 86400 * 1000;
+
+        const relMonthMatch = normalizedDate.match(/(?:(\d+)\s*)?(?:мес\w*|месяц\w*)\s*назад/i);
+        if (relMonthMatch) {
+            const count = relMonthMatch[1] ? parseInt(relMonthMatch[1], 10) : 1;
+            return now.getTime() - count * 30 * 86400 * 1000;
+        }
+
+        const relYearMatch = normalizedDate.match(/(?:(\d+)\s*)?(?:год\w*|лет)\s*назад/i);
+        if (relYearMatch) {
+            const count = relYearMatch[1] ? parseInt(relYearMatch[1], 10) : 1;
+            return now.getTime() - count * 365 * 86400 * 1000;
+        }
+    }
+
+    return 0;
 }
 
 function parseFinancePage(html) {
@@ -288,19 +290,30 @@ function parseSalesPage(html) {
         orderRows.forEach(row => {
             try {
                 const classList = row.classList;
-                const rowText = row.textContent || "";
+                const statusEl = row.querySelector(".tc-status");
+                const statusText = (statusEl ? statusEl.textContent : row.textContent) || "";
                 let orderStatus = "closed";
-                if (classList.contains("warning") || rowText.includes("Возврат") || rowText.includes("Отменен") || /refund/i.test(rowText)) {
+                if (classList.contains("warning") || statusText.includes("Возврат") || statusText.includes("Отменен") || /refund/i.test(statusText)) {
                     orderStatus = "refunded";
-                } else if (classList.contains("info") || rowText.includes("Оплачен") || /paid/i.test(rowText)) {
+                } else if (classList.contains("info") || statusText.includes("Оплачен") || /paid/i.test(statusText)) {
                     orderStatus = "paid";
                 } else {
                     orderStatus = "closed";
                 }
 
-                const orderId = row.querySelector(".tc-order")?.textContent?.replace(/^[#\s]+/, '').trim();
+                const href = row.getAttribute("href") || "";
+                const idMatch = href.match(/\/orders\/([A-Za-z0-9]+)/);
+                const orderId = idMatch ? idMatch[1] : (row.querySelector(".tc-order")?.textContent?.replace(/^[#\s]+/, '').trim() || "");
                 if (!orderId) return;
-                const description = row.querySelector(".order-desc div, .tc-desc-text")?.textContent.trim() || "";
+                let description = row.querySelector(".order-desc div:not(.text-muted), .tc-desc-text")?.textContent.trim() || "";
+                if (!description) {
+                    const descContainer = row.querySelector(".order-desc, .tc-desc");
+                    if (descContainer) {
+                        const clone = descContainer.cloneNode(true);
+                        clone.querySelectorAll(".text-muted").forEach(el => el.remove());
+                        description = clone.textContent.trim();
+                    }
+                }
                 const subcategoryName = row.querySelector(".text-muted")?.textContent.trim() || "";
                 const priceText = row.querySelector(".tc-price")?.textContent || "";
                 const cleanPrice = priceText.replace(/[\s\u00A0\u202F]/g, "").replace(",", ".");
@@ -1214,6 +1227,68 @@ function parseLotListPage(html) {
     }
 }
 
+function parseInactiveLotsFromTradePage(html, fallbackNodeId = '') {
+    try {
+        const doc = new DOMParser().parseFromString(html, 'text/html');
+        const categoryName = (
+            doc.querySelector('h1.page-header .inside, h1 .inside, .page-header, h1')?.textContent || ''
+        ).replace(/\s+/g, ' ').trim();
+        const lots = [];
+        const seen = new Set();
+
+        doc.querySelectorAll('.tc-item.warning').forEach(row => {
+            const href = row.getAttribute('href') || '';
+            const offerMatch = href.match(/(?:offer=|id=)(\d+)/);
+            const offerId = offerMatch ? offerMatch[1] : (row.getAttribute('data-offer') || '');
+            if (!offerId || seen.has(String(offerId))) return;
+            seen.add(String(offerId));
+
+            const nodeMatch = href.match(/[?&]node=(\d+)/);
+            const nodeId = nodeMatch ? nodeMatch[1] : (row.getAttribute('data-node') || String(fallbackNodeId || ''));
+            const title = (row.querySelector('.tc-desc-text, .tc-item-title')?.textContent || '').trim() || `Лот #${offerId}`;
+            const priceText = (row.querySelector('.tc-price')?.textContent || '').replace(/\s+/g, ' ').trim();
+            lots.push({
+                offerId: String(offerId),
+                nodeId: String(nodeId || ''),
+                title,
+                categoryName,
+                priceText
+            });
+        });
+        return lots;
+    } catch (e) {
+        console.error('Foxen Offscreen: Error in parseInactiveLotsFromTradePage', e);
+        return [];
+    }
+}
+
+function parseLotEditFormEntries(html) {
+    try {
+        const doc = new DOMParser().parseFromString(html, 'text/html');
+        let form = doc.querySelector(
+            'form.form-offer-editor, form[action*="offerSave"], form[action*="offerEdit"], form#offer-edit, form.lot-edit-form'
+        );
+        if (!form) form = doc.querySelector('form[method="post"], form[method="POST"]');
+        if (!form) form = Array.from(doc.querySelectorAll('form')).find(f => f.querySelector('input[name="csrf_token"]')) || null;
+        if (!form) return null;
+
+        const entries = [];
+        const fd = new FormData(form);
+        for (const [k, v] of fd.entries()) {
+            // Skip File instances if any file input is present
+            if (typeof v === 'object' && v !== null && 'name' in v && 'size' in v) continue;
+            entries.push([String(k), String(v)]);
+        }
+
+        const nodeId = form.querySelector('input[name="node_id"], input[name="node"], input[name="nodeId"]')?.value || '';
+        const offerId = form.querySelector('input[name="offer_id"], input[name="offer"]')?.value || '';
+        return { entries, nodeId: String(nodeId), offerId: String(offerId) };
+    } catch (e) {
+        console.error('Foxen Offscreen: Error in parseLotEditFormEntries', e);
+        return null;
+    }
+}
+
 // --- ИСПРАВЛЕННАЯ ФУНКЦИЯ ---
 function parseUserCategories(html) {
     try {
@@ -1979,6 +2054,12 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         case 'parseUserCategories':
             sendResponse(parseUserCategories(message.html));
             break;
+        case 'parseInactiveLotsFromTradePage':
+            sendResponse(parseInactiveLotsFromTradePage(message.html, message.fallbackNodeId));
+            break;
+        case 'parseLotEditFormEntries':
+            sendResponse(parseLotEditFormEntries(message.html));
+            break;
         case 'parseOrderPageForReview':
             sendResponse(parseOrderPageForReview(message.html));
             break;
@@ -2055,6 +2136,8 @@ const _fxnParsers = {
     parseCategoryPage,
     parseLotListPage,
     parseUserCategories,
+    parseInactiveLotsFromTradePage,
+    parseLotEditFormEntries,
     parseOrderPageForReview,
     parseUnconfirmedBalance,
     parseBuyerHistory,

@@ -20,7 +20,72 @@
     }
 
     const SYMBOLS = { RUB: '₽', USD: '$', EUR: '€' };
-    function money(v, cur) { return `${Math.round((v || 0)).toLocaleString('ru-RU')} ${SYMBOLS[cur] || cur || '₽'}`; }
+    const MSK_OFFSET_MS = 3 * 60 * 60 * 1000;
+    function normalizeCurrency(cur) {
+        const raw = String(cur || 'RUB').toUpperCase().trim();
+        if (raw.includes('USD') || raw.includes('$')) return 'USD';
+        if (raw.includes('EUR') || raw.includes('€')) return 'EUR';
+        return 'RUB';
+    }
+    function _smCur() {
+        return (typeof window !== 'undefined' && window.FoxenCurrency) ? window.FoxenCurrency : null;
+    }
+    function _smDisplayCur() {
+        const c = _smCur();
+        return c ? c.getDisplayCurrency() : 'ORIG';
+    }
+    function _smConvert(v, fromCur, toCur) {
+        const c = _smCur();
+        if (c) return c.convert(v, fromCur, toCur);
+        const toRub = { RUB: 1, USD: 85, EUR: 92 };
+        const f = normalizeCurrency(fromCur), t = normalizeCurrency(toCur);
+        if (f === t) return Number(v) || 0;
+        return ((Number(v) || 0) * (toRub[f] || 1)) / (toRub[t] || 1);
+    }
+    function formatPrice(v, cur) {
+        const n = Number(v) || 0;
+        const c = normalizeCurrency(cur);
+        const curApi = _smCur();
+        if (curApi) return curApi.format(n, c);
+        const digits = Number.isInteger(n) ? 0 : 2;
+        return `${n.toLocaleString('ru-RU', { minimumFractionDigits: digits, maximumFractionDigits: 2 })} ${SYMBOLS[c] || c}`;
+    }
+    function money(v, cur) {
+        const curApi = _smCur();
+        if (curApi) return curApi.format(v || 0, cur || 'RUB', { compact: true });
+        return `${Math.round((v || 0)).toLocaleString('ru-RU')} ${SYMBOLS[normalizeCurrency(cur)] || cur || '₽'}`;
+    }
+    function getOrderTs(o) {
+        if (typeof window.fxnNormalizeOrderTimestamp === 'function') {
+            return window.fxnNormalizeOrderTimestamp(o);
+        }
+        return (typeof o?.orderDate === 'number' && o.orderDate > 0 ? o.orderDate : Number(o?.orderDate) || 0);
+    }
+    function toMskDayKey(ts) {
+        const d = new Date(ts + MSK_OFFSET_MS);
+        return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`;
+    }
+    function formatMultiCurrencyRevenue(list) {
+        const totals = { RUB: 0, USD: 0, EUR: 0 };
+        for (const o of list) {
+            const st = _smNormalizeStatus(o.orderStatus);
+            if (st === 'closed' || st === 'paid') {
+                const cur = normalizeCurrency(o.currency);
+                totals[cur] += Number(o.price) || 0;
+            }
+        }
+        const displayCur = _smDisplayCur();
+        const curApi = _smCur();
+        if (displayCur !== 'ORIG' && curApi) {
+            const sum = curApi.sumToCurrency(totals, displayCur);
+            return curApi.format(sum, displayCur, { compact: true });
+        }
+        const parts = [];
+        for (const cur of ['RUB', 'USD', 'EUR']) {
+            if (totals[cur] > 0) parts.push(formatPrice(totals[cur], cur));
+        }
+        return parts.length ? parts.join(' · ') : '0 ₽';
+    }
 
     // период из выпадающего списка статистики
     function getPeriodRange() {
@@ -38,6 +103,7 @@
             case '24h': return { start: now - oneDay, end: null, label: '24 часа' };
             case '7d': return { start: now - 7 * oneDay, end: null, label: '7 дней' };
             case '30d': return { start: now - 30 * oneDay, end: null, label: '30 дней' };
+            case '90d': return { start: now - 90 * oneDay, end: null, label: '90 дней' };
             case '365d': return { start: now - 365 * oneDay, end: null, label: 'год' };
             default: return { start: null, end: null, label: 'всё время' };
         }
@@ -138,7 +204,7 @@
         _salesUpdateTriggered = true;
         try {
             if (chrome.runtime && chrome.runtime.id) {
-                chrome.runtime.sendMessage({ action: 'updateSales' });
+                chrome.runtime.sendMessage({ action: (_cfg && _cfg.updateAction) || 'updateSales' });
             }
         } catch (_) {}
         // если за 8 сек данные так и не пришли - позволим повторить попытку позже
@@ -147,7 +213,8 @@
 
     // ── агрегаты ──────────────────────────────────────────────────────────────
     function aggregate(orders) {
-        const rates = { RUB: 0.011, USD: 1, EUR: 1.08 }; // приблизит. к USD для сравнения
+        const displayCur = _smDisplayCur();
+        const chartCur = displayCur !== 'ORIG' ? displayCur : 'RUB';
         const byDay = {};
         const byCategory = {};
         const byStatus = { closed: 0, paid: 0, refunded: 0 };
@@ -157,21 +224,25 @@
         let revenueUSD = 0, count = 0;
 
         for (const o of orders) {
-            const valid = (o.orderStatus === 'closed' || o.orderStatus === 'paid');
-            const d = new Date(o.orderDate);
-            const dayKey = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-            if (!byDay[dayKey]) byDay[dayKey] = { count: 0, revenue: 0 };
-            byDay[dayKey].count++;
-            if (valid) byDay[dayKey].revenue += (o.price || 0) * (rates[o.currency] || 0) / rates.RUB; // в рублях прибл.
+            const st = _smNormalizeStatus(o.orderStatus);
+            const cur = normalizeCurrency(o.currency);
+            const valid = (st === 'closed' || st === 'paid');
+            const ts = getOrderTs(o);
+            if (ts > 0) {
+                const dayKey = toMskDayKey(ts);
+                if (!byDay[dayKey]) byDay[dayKey] = { count: 0, revenue: 0 };
+                byDay[dayKey].count++;
+                if (valid) byDay[dayKey].revenue += _smConvert(o.price || 0, cur, chartCur);
+            }
 
             const cat = o.subcategoryName || 'Без категории';
             byCategory[cat] = (byCategory[cat] || 0) + 1;
 
-            if (byStatus[o.orderStatus] != null) byStatus[o.orderStatus]++;
+            if (byStatus[st] != null) byStatus[st]++;
 
             if (valid) {
-                byCurrency[o.currency] = (byCurrency[o.currency] || 0) + (o.price || 0);
-                revenueUSD += (o.price || 0) * (rates[o.currency] || 0);
+                byCurrency[cur] = (byCurrency[cur] || 0) + (o.price || 0);
+                revenueUSD += _smConvert(o.price || 0, cur, 'USD');
                 count++;
             }
 
@@ -246,7 +317,11 @@
     function chartHTML(agg) {
         const days = Object.keys(agg.byDay).sort();
         if (!days.length) return emptyHTML('Нет данных за период');
-        const revChart = singleChart(((_cfg && _cfg.moneyByDayLabel) || 'Выручка по дням, ₽'), days, d => agg.byDay[d].revenue, v => money(v, 'RUB'), 'var(--fxn-accent)');
+        const chartCur = _smDisplayCur() !== 'ORIG' ? _smDisplayCur() : 'RUB';
+        const curApi = _smCur();
+        const chartSym = (curApi ? curApi.getSymbol(chartCur) : '₽') || chartCur;
+        const baseTitle = ((_cfg && _cfg.moneyByDayLabel) || 'Выручка по дням, ₽').replace(/,\s*[₽$€₴₸₺£a-zA-Z]+$/, `, ${chartSym}`);
+        const revChart = singleChart(baseTitle, days, d => agg.byDay[d].revenue, v => money(v, chartCur), 'var(--fxn-accent)');
         const cntChart = singleChart('Заказы по дням, шт.', days, d => agg.byDay[d].count, v => v + ' заказ.', '#2563eb');
         return `<div class="fp-sm-charts-stack">${revChart}${cntChart}</div>`;
     }
@@ -289,11 +364,16 @@
         const statusLabels = { closed: 'Закрыто', paid: 'В ожидании', refunded: 'Возврат' };
         const statusEntries = Object.entries(agg.byStatus).filter(([, v]) => v > 0).map(([k, v]) => ({ label: statusLabels[k] || k, value: v }));
         const curEntries = Object.entries(agg.byCurrency).map(([k, v]) => ({ label: k, value: v })).sort((a, b) => b.value - a.value);
+        const curApi = _smCur();
+        const displayCur = _smDisplayCur();
 
         return `<div class="fp-sm-grid">
             ${donut('Заказы по категориям', catEntries)}
             ${donut('Заказы по статусам', statusEntries)}
-            ${donut(((_cfg && _cfg.moneyByCurLabel) || 'Выручка по валютам'), curEntries, (v) => Math.round(v).toLocaleString('ru-RU'))}
+            ${donut(((_cfg && _cfg.moneyByCurLabel) || 'Выручка по валютам'), curEntries, (v) => {
+                if (displayCur !== 'ORIG' && curApi) return curApi.format(v, displayCur, { compact: true });
+                return Math.round(v).toLocaleString('ru-RU');
+            })}
         </div>`;
     }
 
@@ -307,7 +387,7 @@
                 ? `<a class="fp-sm-row-link" href="${esc(r.href)}" target="_blank" rel="noopener" title="Открыть профиль">${esc(r.name)}</a>`
                 : `<span>${esc(r.name)}</span>`;
             const focusBtn = (r.focusLot && typeof window.fxnSetSelectedLot === 'function')
-                ? `<button type="button" class="fp-sm-row-focus-btn" data-lot-focus="${esc(r.focusLot)}" title="Сфокусировать аналитику на этом лоте">🎯 Анализ</button>`
+                ? `<button type="button" class="fp-sm-row-focus-btn" data-lot-focus="${esc(r.focusLot)}" title="Сфокусировать аналитику на этом лоте"><span class="material-symbols-rounded" aria-hidden="true" style="font-size:13px;vertical-align:-2px;">filter_alt</span> Анализ</button>`
                 : '';
             const valInner = (r.filterType && r.filterKey != null)
                 ? `<button type="button" class="fp-sm-row-val fp-sm-row-valbtn" data-filter-type="${esc(r.filterType)}" data-filter-key="${esc(r.filterKey)}" title="Показать эти заказы">${esc(r.value)}</button>`
@@ -369,13 +449,17 @@
         const s = document.createElement('style');
         s.id = 'fp-sm-styles';
         s.textContent = `
-        .fp-stats-modebar{display:flex;gap:6px;flex-wrap:wrap;margin:14px 0 4px;}
-        .fp-stats-mode-btn{display:inline-flex;align-items:center;gap:6px;background:var(--fxn-surface,#1a1c26);
-            border:1px solid var(--fxn-border,#22253a);color:var(--fxn-text-muted,#9099b8);border-radius:8px;
-            padding:6px 12px;font-size:12px;font-weight:600;cursor:pointer;transition:all .15s;font-family:inherit;}
-        .fp-stats-mode-btn .material-symbols-rounded{font-size:16px;}
-        .fp-stats-mode-btn:hover{border-color:var(--fxn-accent,#C026D3);color:var(--fxn-text,#d8dae8);}
-        .fp-stats-mode-btn.active{background:var(--fxn-accent-soft,rgba(192,38,211,0.18));border-color:var(--fxn-accent,#C026D3);color:var(--fxn-accent,#C026D3);}
+        .fp-stats-modebar{display:inline-flex;gap:4px;flex-wrap:wrap;align-items:center;
+            padding:4px;border-radius:10px;background:rgba(255,255,255,0.05);
+            border:1px solid rgba(255,255,255,0.09);margin:0;}
+        .fp-stats-mode-btn{display:inline-flex;align-items:center;gap:6px;background:transparent;
+            border:1px solid transparent;color:var(--fxn-text-muted,#9099b8);border-radius:7px;
+            padding:6px 12px;min-block-size:30px;font-size:12px;font-weight:600;cursor:pointer;
+            transition:background .15s,color .15s,border-color .15s;font-family:inherit;white-space:nowrap;}
+        .fp-stats-mode-btn .material-symbols-rounded{font-size:15px;}
+        .fp-stats-mode-btn:hover{color:var(--fxn-text,#fff);background:rgba(255,255,255,0.07);}
+        .fp-stats-mode-btn.active{background:var(--fxn-accent,#c026d3);border-color:var(--fxn-accent,#c026d3);color:#fff;
+            box-shadow:0 2px 10px color-mix(in srgb, var(--fxn-accent,#c026d3) 35%, transparent);}
         #fpTools-stats-modeview{margin-top:12px;}
         .fp-sm-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px;}
         .fp-sm-card{background:var(--fxn-surface,#1a1c26);border:1px solid var(--fxn-border,#22253a);border-radius:10px;padding:14px;}
@@ -470,7 +554,12 @@
             background:rgba(255,255,255,0.05) !important;
             border:1px solid rgba(255,255,255,0.1) !important;
             backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);}
-        .fxn-custom-theme-on .fp-stats-mode-btn,
+        .fxn-custom-theme-on .fp-stats-modebar{
+            background:rgba(255,255,255,0.05) !important;
+            border:1px solid rgba(255,255,255,0.1) !important;}
+        .fxn-custom-theme-on .fp-stats-mode-btn{
+            background:transparent !important;
+            border-color:transparent !important;}
         .fxn-custom-theme-on .fp-stats-status-btn,
         .fxn-custom-theme-on .fp-stats-sort-select,
         .fxn-custom-theme-on .fp-sm-back{
@@ -478,8 +567,9 @@
             border:1px solid rgba(255,255,255,0.12) !important;}
         .fxn-custom-theme-on .fp-stats-sort-select option{background:#15161c !important;color:#e8eaf2 !important;}
         .fxn-custom-theme-on .fp-stats-mode-btn.active{
-            background:var(--fxn-accent-soft,rgba(192,38,211,0.25)) !important;
-            border-color:var(--fxn-accent,#C026D3) !important;}
+            background:var(--fxn-accent,#c026d3) !important;
+            border-color:var(--fxn-accent,#c026d3) !important;
+            color:#fff !important;}
         .fxn-custom-theme-on .fp-stats-status-btn.active{
             background:rgba(76,175,130,0.18) !important;border-color:#4caf82 !important;}
         .fxn-custom-theme-on .fp-sm-sr-row{
@@ -496,7 +586,13 @@
             background:#ffffff !important;
             border:1px solid rgba(0,0,0,0.12) !important;
             backdrop-filter:none !important;-webkit-backdrop-filter:none !important;}
-        .fxn-custom-theme-off .fp-stats-mode-btn,
+        .fxn-custom-theme-off .fp-stats-modebar{
+            background:#f1f2f5 !important;
+            border:1px solid rgba(0,0,0,0.08) !important;}
+        .fxn-custom-theme-off .fp-stats-mode-btn{
+            background:transparent !important;
+            border-color:transparent !important;
+            color:#444 !important;}
         .fxn-custom-theme-off .fp-stats-status-btn,
         .fxn-custom-theme-off .fp-stats-sort-select,
         .fxn-custom-theme-off .fp-sm-back,
@@ -515,8 +611,9 @@
         .fxn-custom-theme-off .fp-sm-row-val,
         .fxn-custom-theme-off .fp-sm-leg{color:#666 !important;}
         .fxn-custom-theme-off .fp-stats-mode-btn.active{
-            background:rgba(192,38,211,0.12) !important;
-            border-color:#C026D3 !important;color:#C026D3 !important;}
+            background:var(--fxn-accent,#c026d3) !important;
+            border-color:var(--fxn-accent,#c026d3) !important;
+            color:#fff !important;}
         .fxn-custom-theme-off .fp-stats-status-btn.active{
             background:rgba(76,175,130,0.12) !important;border-color:#3a9e6e !important;color:#2e7d54 !important;}
         .fxn-custom-theme-off #fp-sm-tooltip{
@@ -548,17 +645,29 @@
             return `<div class="fp-sm-card">${emptyHTML('По запросу «' + esc(q) + '» ничего не найдено за выбранный период.')}</div>`;
         }
         const sym = { RUB: '₽', USD: '$', EUR: '€' };
+        const displayCur = _smDisplayCur();
+        const curApi = _smCur();
         const rows = matched.slice(0, 200).map(o => {
             const d = o.orderDate ? new Date(o.orderDate) : null;
             const dateStr = d ? d.toLocaleDateString('ru-RU') + ' ' + d.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' }) : '';
-            const price = o.price != null ? `${Math.round(o.price).toLocaleString('ru-RU')} ${sym[o.currency] || o.currency || ''}` : '';
+            let price = '';
+            let priceTitle = '';
+            if (o.price != null) {
+                const origPrice = curApi ? curApi.format(o.price, o.currency) : `${Math.round(o.price).toLocaleString('ru-RU')} ${sym[o.currency] || o.currency || ''}`;
+                if (displayCur !== 'ORIG' && curApi && curApi.normalize(o.currency) !== displayCur) {
+                    price = curApi.format(curApi.convert(o.price, o.currency, displayCur), displayCur, { compact: true });
+                    priceTitle = ` title="Оригинал: ${esc(origPrice)}"`;
+                } else {
+                    price = origPrice;
+                }
+            }
             const stMap = { closed: 'Закрыт', paid: 'Оплачен', refunded: 'Возврат' };
             const st = stMap[o.orderStatus] || o.orderStatus || '';
             const link = o.orderId ? `https://funpay.com/orders/${o.orderId}/` : null;
             const inner = `
                 <div class="fp-sm-sr-top">
                     <span class="fp-sm-sr-title">${esc(o.description || o.subcategoryName || 'Заказ')}</span>
-                    ${price ? `<span class="fp-sm-sr-price">${esc(price)}</span>` : ''}
+                    ${price ? `<span class="fp-sm-sr-price"${priceTitle}>${esc(price)}</span>` : ''}
                 </div>
                 <div class="fp-sm-sr-meta">
                     <span>${esc(o.buyerUsername || '-')}</span>
@@ -765,41 +874,19 @@
         currentView = { type: 'day', key: dayKey };
         const all = await getOrders({ start: null, end: null });
         const dayOrders = sortOrders(all.filter(o => {
-            if (!o.orderDate) return false;
-            const d = new Date(o.orderDate);
-            const k = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-            return k === dayKey;
+            const ts = getOrderTs(o);
+            if (!ts) return false;
+            return toMskDayKey(ts) === dayKey;
         }));
 
-        const sym = { RUB: '₽', USD: '$', EUR: '€' };
-        const stMap = { closed: 'Закрыт', paid: 'Оплачен', refunded: 'Возврат' };
-        let revenue = 0;
-        dayOrders.forEach(o => { if (o.orderStatus === 'closed' || o.orderStatus === 'paid') revenue += (o.price || 0); });
-
-        const rows = dayOrders.map(o => {
-            const d = o.orderDate ? new Date(o.orderDate) : null;
-            const time = d ? d.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' }) : '';
-            const price = o.price != null ? `${Math.round(o.price).toLocaleString('ru-RU')} ${sym[o.currency] || o.currency || ''}` : '';
-            const link = o.orderId ? `https://funpay.com/orders/${o.orderId}/` : null;
-            const inner = `
-                <div class="fp-sm-sr-top">
-                    <span class="fp-sm-sr-title">${esc(o.description || o.subcategoryName || 'Заказ')}</span>
-                    ${price ? `<span class="fp-sm-sr-price">${esc(price)}</span>` : ''}
-                </div>
-                <div class="fp-sm-sr-meta">
-                    <span>${esc(o.buyerUsername || '-')}</span>
-                    <span>${esc(o.subcategoryName || '')}</span>
-                    <span class="fp-sm-sr-status fp-sm-st-${esc(o.orderStatus || '')}">${esc(stMap[o.orderStatus] || o.orderStatus || '')}</span>
-                    <span>${esc(time)}</span>
-                </div>`;
-            return link ? `<a class="fp-sm-sr-row" href="${link}" target="_blank" rel="noopener">${inner}</a>` : `<div class="fp-sm-sr-row">${inner}</div>`;
-        }).join('');
+        const revenueText = formatMultiCurrencyRevenue(dayOrders);
+        const rows = dayOrders.map(o => orderRowHTML(o, false)).join('');
 
         view.innerHTML = `
             <div class="fp-sm-card">
                 <div class="fp-sm-day-head">
                     <button class="fp-sm-back" id="fp-sm-day-back"><span class="material-symbols-rounded">arrow_back</span> Назад</button>
-                    <span class="fp-sm-card-title" style="margin:0;">${esc(dayKey)} · ${dayOrders.length} заказ. · ${Math.round(revenue).toLocaleString('ru-RU')} ₽</span>
+                    <span class="fp-sm-card-title" style="margin:0;">${esc(dayKey)} · ${dayOrders.length} заказ. · ${esc(revenueText)}</span>
                 </div>
                 <div class="fp-sm-sr-list">${rows || emptyHTML('Нет заказов за этот день.')}</div>
             </div>`;
@@ -809,23 +896,36 @@
 
     // Общий рендер строки заказа (используется в поиске, дне и фильтрах).
     function orderRowHTML(o, showDate) {
-        const sym = { RUB: '₽', USD: '$', EUR: '€' };
         const stMap = { closed: 'Закрыт', paid: 'Оплачен', refunded: 'Возврат' };
-        const d = o.orderDate ? new Date(o.orderDate) : null;
+        const st = _smNormalizeStatus(o.orderStatus);
+        const ts = getOrderTs(o);
+        const d = ts > 0 ? new Date(ts) : null;
         const dateStr = d ? (showDate
             ? d.toLocaleDateString('ru-RU') + ' ' + d.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })
             : d.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })) : '';
-        const price = o.price != null ? `${Math.round(o.price).toLocaleString('ru-RU')} ${sym[o.currency] || o.currency || ''}` : '';
+        const displayCur = _smDisplayCur();
+        const curApi = _smCur();
+        let price = '';
+        let priceTitle = '';
+        if (o.price != null) {
+            const origPrice = formatPrice(o.price, o.currency);
+            if (displayCur !== 'ORIG' && curApi && curApi.normalize(o.currency) !== displayCur) {
+                price = curApi.format(curApi.convert(o.price, o.currency, displayCur), displayCur, { compact: true });
+                priceTitle = ` title="Оригинал: ${esc(origPrice)}"`;
+            } else {
+                price = origPrice;
+            }
+        }
         const link = o.orderId ? `https://funpay.com/orders/${o.orderId}/` : null;
         const inner = `
             <div class="fp-sm-sr-top">
                 <span class="fp-sm-sr-title">${esc(o.description || o.subcategoryName || 'Заказ')}</span>
-                ${price ? `<span class="fp-sm-sr-price">${esc(price)}</span>` : ''}
+                ${price ? `<span class="fp-sm-sr-price"${priceTitle}>${esc(price)}</span>` : ''}
             </div>
             <div class="fp-sm-sr-meta">
                 <span>${esc(o.buyerUsername || '-')}</span>
                 <span>${esc(o.subcategoryName || '')}</span>
-                <span class="fp-sm-sr-status fp-sm-st-${esc(o.orderStatus || '')}">${esc(stMap[o.orderStatus] || o.orderStatus || '')}</span>
+                <span class="fp-sm-sr-status fp-sm-st-${esc(st)}">${esc(stMap[st] || st)}</span>
                 <span>${esc(dateStr)}</span>
             </div>`;
         return link ? `<a class="fp-sm-sr-row" href="${link}" target="_blank" rel="noopener">${inner}</a>` : `<div class="fp-sm-sr-row">${inner}</div>`;
@@ -845,8 +945,7 @@
             return false;
         };
         const list = sortOrders(orders.filter(match));
-        let revenue = 0;
-        list.forEach(o => { if (o.orderStatus === 'closed' || o.orderStatus === 'paid') revenue += (o.price || 0); });
+        const revenueText = formatMultiCurrencyRevenue(list);
         const typeLabel = type === 'buyer' ? ((_cfg && _cfg.partyLabel) || 'Покупатель') : (type === 'product' ? 'Товар' : 'Категория');
         const rows = list.map(o => orderRowHTML(o, true)).join('');
 
@@ -854,7 +953,7 @@
             <div class="fp-sm-card">
                 <div class="fp-sm-day-head">
                     <button class="fp-sm-back" id="fp-sm-filter-back"><span class="material-symbols-rounded">arrow_back</span> Назад</button>
-                    <span class="fp-sm-card-title" style="margin:0;">${esc(typeLabel)}: ${esc(key)} · ${list.length} зак. · ${Math.round(revenue).toLocaleString('ru-RU')} ₽</span>
+                    <span class="fp-sm-card-title" style="margin:0;">${esc(typeLabel)}: ${esc(key)} · ${list.length} зак. · ${esc(revenueText)}</span>
                 </div>
                 <div class="fp-sm-sr-list">${rows || emptyHTML('Нет заказов.')}</div>
             </div>`;
@@ -869,7 +968,11 @@
         bar.querySelectorAll('.fp-stats-mode-btn').forEach(btn => {
             btn.addEventListener('click', () => {
                 currentMode = btn.dataset.mode;
-                bar.querySelectorAll('.fp-stats-mode-btn').forEach(b => b.classList.toggle('active', b === btn));
+                bar.querySelectorAll('.fp-stats-mode-btn').forEach(b => {
+                    const isAct = b === btn;
+                    b.classList.toggle('active', isAct);
+                    b.setAttribute('aria-selected', isAct ? 'true' : 'false');
+                });
                 try { localStorage.setItem(MODE_KEY, currentMode); } catch (_) {}
                 render();
             });
@@ -904,9 +1007,11 @@
                     if (searchInput) searchInput.value = '';
                     if (searchQuery) { searchQuery = ''; render(); }
                     searchToggle.classList.remove('active');
+                    searchToggle.setAttribute('aria-pressed', 'false');
                 } else {
                     searchBar.style.display = 'flex';
                     searchToggle.classList.add('active');
+                    searchToggle.setAttribute('aria-pressed', 'true');
                     if (searchInput) searchInput.focus();
                 }
             });
@@ -926,7 +1031,10 @@
             if (searchInput) searchInput.value = '';
             searchQuery = '';
             if (searchBar) searchBar.style.display = 'none';
-            if (searchToggle) searchToggle.classList.remove('active');
+            if (searchToggle) {
+                searchToggle.classList.remove('active');
+                searchToggle.setAttribute('aria-pressed', 'false');
+            }
             render();
         });
 
@@ -952,14 +1060,23 @@
                 if (!filterBar) return;
                 const open = filterBar.style.display !== 'none';
                 filterBar.style.display = open ? 'none' : 'flex';
+                filterToggle.setAttribute('aria-expanded', open ? 'false' : 'true');
+                filterToggle.classList.toggle('is-open', !open);
             });
         }
+        const syncFilterBadge = () => {
+            if (!filterToggle) return;
+            const hasActive = (filters.stClosed === false || filters.stPaid === false || filters.stRefunded === false || (filters.sort && filters.sort !== 'date-desc'));
+            filterToggle.classList.toggle('has-active-filter', hasActive);
+        };
+        syncFilterBadge();
         const applyFilterChange = () => {
             filters.stClosed = fClosed ? fClosed.classList.contains('active') : true;
             filters.stPaid = fPaid ? fPaid.classList.contains('active') : true;
             filters.stRefunded = fRefunded ? fRefunded.classList.contains('active') : true;
             filters.sort = fSort ? fSort.value : 'date-desc';
             saveFilters();
+            syncFilterBadge();
             rerenderActive();
             // обновить и стандартные карточки (их считает ui_enhancements)
             if (typeof window.fxnRefreshStatsCards === 'function') {
@@ -999,7 +1116,11 @@
         loadFilters();
         // восстановить последний режим
         try { currentMode = localStorage.getItem(MODE_KEY) || 'cards'; } catch (_) { currentMode = 'cards'; }
-        bar.querySelectorAll('.fp-stats-mode-btn').forEach(b => b.classList.toggle('active', b.dataset.mode === currentMode));
+        bar.querySelectorAll('.fp-stats-mode-btn').forEach(b => {
+            const isAct = b.dataset.mode === currentMode;
+            b.classList.toggle('active', isAct);
+            b.setAttribute('aria-selected', isAct ? 'true' : 'false');
+        });
         bindModeBar();
         render();
     }
@@ -1008,6 +1129,14 @@
         window.initSalesModes = initSalesModes;
         window.fxnRefreshStatsModes = function () {
             try { render(); } catch (_) {}
+        };
+        window.fxnShowDayOrders = function (dayKey) {
+            try {
+                const cards = document.getElementById('fpTools-stats-cards');
+                if (cards) cards.style.display = 'none';
+                ensureStyles();
+                showDayOrders(dayKey);
+            } catch (_) {}
         };
     }
 })();

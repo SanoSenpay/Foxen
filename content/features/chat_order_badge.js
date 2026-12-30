@@ -46,7 +46,7 @@
 
             if (!accent) {
                 const storage = (typeof browser !== 'undefined' ? browser : chrome).storage.local;
-                const data = await new Promise(r => storage.get(['foxenAccentColor', 'foxenHeaderButtonStyles', 'foxenHeaderButtons', 'foxenTheme'], r));
+                const data = await storage.get(['foxenAccentColor', 'foxenHeaderButtonStyles', 'foxenHeaderButtons', 'foxenTheme']);
                 accent = data?.foxenAccentColor || data?.foxenHeaderButtonStyles?.color || data?.foxenHeaderButtons?.color || data?.foxenTheme?.bgColor1;
             }
         } catch (_) {}
@@ -636,12 +636,36 @@
         return '';
     }
 
+    function parseSystemStatusFromText(text) {
+        if (!text) return null;
+        if (/(?:подтвердил\s+(?:успешное\s+)?выполнение\s+заказа|заказ\s+#?[A-Z0-9]{8}\s+(?:закрыт|заверш[её]н)|confirmed\s+(?:the\s+)?(?:successful\s+)?(?:completion\s+of\s+)?order)/i.test(text)) {
+            return 'closed';
+        }
+        if (/(?:возвратил\s+деньги|вернул\s+деньги|оформил\s+возврат|средства\s+возвращены|деньги\s+возвращены|заказ\s+#?[A-Z0-9]{8}\s+(?:отмен[её]н|возвращ[её]н)|has\s+refunded|refunded\s+(?:the\s+)?(?:money|order))/i.test(text)) {
+            return 'refund';
+        }
+        if (/(?:оплатил\s+заказ|has\s+paid\s+for\s+order|оплата\s+по\s+заказу)/i.test(text)) {
+            return 'paid';
+        }
+        return null;
+    }
+
+    function parseAuthoritativeOrderStatus(text) {
+        if (!text) return null;
+        const sTxt = String(text).trim().toLowerCase();
+        if (/^(?:закрыт|заверш[её]н|closed|completed|confirmed)(?=$|[\s.,!;:()\-])/i.test(sTxt)) return 'closed';
+        if (/^(?:возврат|возвращ[её]н|отмен[её]н|refund|refunded|cancelled|canceled)(?=$|[\s.,!;:()\-])/i.test(sTxt)) return 'refund';
+        if (/^(?:оплачен|оплата получена|paid)(?=$|[\s.,!;:()\-])/i.test(sTxt)) return 'paid';
+        return null;
+    }
+
     function extractOrderDataFromDOM() {
         let orderId = null;
         let charName = null;
         let priceText = null;
         let qty = null;
-        let status = 'paid';
+        let status = null;
+        let sysEventCount = 0;
 
         const msgs = Array.from(document.querySelectorAll('.chat-message-list .chat-msg-text, .chat-message-list .alert-info, .chat-message-list .chat-msg')).reverse();
         const orderLinks = Array.from(document.querySelectorAll('a[href*="/orders/"]')).reverse();
@@ -666,16 +690,45 @@
             }
         }
 
+        // Strict system-only status detection (newest first, never scan ordinary buyer/seller chat messages)
+        const msgItems = Array.from(document.querySelectorAll('.chat-message-list .chat-msg-item')).reverse();
+        const sysCandidates = [];
+        for (const item of msgItems) {
+            const alertEl = item.querySelector('.alert-info');
+            const isSystemAuthor = Boolean(
+                item.querySelector('.chat-msg-author-label') ||
+                (item.querySelector('.media-user-name')?.textContent || '').trim().toLowerCase() === 'funpay'
+            );
+            if (alertEl) {
+                sysCandidates.push(alertEl);
+            } else if (isSystemAuthor) {
+                const bodyEl = item.querySelector('.chat-msg-text') || item;
+                sysCandidates.push(bodyEl);
+            }
+        }
+
+        const upperOrderId = orderId ? String(orderId).toUpperCase() : null;
+        for (const el of sysCandidates) {
+            const text = el.textContent || '';
+            const upperText = text.toUpperCase();
+            if (upperOrderId && !upperText.includes(upperOrderId) && !upperText.includes('/ORDERS/' + upperOrderId)) {
+                continue;
+            }
+            const parsed = parseSystemStatusFromText(text);
+            if (parsed) {
+                sysEventCount++;
+                if (status === null) {
+                    status = parsed;
+                }
+            }
+        }
+
         for (const msg of msgs) {
             const text = msg.textContent || '';
 
-            if (orderId && !text.includes(orderId) && !text.includes('/orders/' + orderId)) {
+            if (upperOrderId && !text.toUpperCase().includes(upperOrderId) && !text.toUpperCase().includes('/ORDERS/' + upperOrderId)) {
                 continue;
             }
-
-            if (/(?:подтвердил|подтвержден|завершен|closed|confirmed)/i.test(text)) status = 'closed';
-            else if (/(?:возврат|вернул|refund|отменен)/i.test(text)) status = 'refund';
-            else if (/(?:оплатил|оплачен|paid|purchased)/i.test(text)) status = 'paid';
 
             if (!charName) {
                 const cm = text.match(/(?:Имя\s+персонажа|Ник\s+персонажа|Персонаж|Никнейм|Ник|Character\s+name|Character|Nickname|Character\s+nick|Логин|Login)\s*:\s*([^\n,.<>]+)/i);
@@ -698,7 +751,7 @@
             }
         }
 
-        return { orderId, charName, priceText, qty, status };
+        return { orderId, charName, priceText, qty, status, sysEventCount };
     }
 
     async function getOrderFromDB(orderId, buyerUsername) {
@@ -729,9 +782,15 @@
         return null;
     }
 
-    async function fetchOrderPageDetails(orderId) {
+    async function fetchOrderPageDetails(orderId, sysEventCount = 0) {
         if (!orderId) return null;
-        if (_orderPageCache.has(orderId)) return _orderPageCache.get(orderId);
+        const cached = _orderPageCache.get(orderId);
+        if (cached && cached.sysEventCount === sysEventCount) {
+            const isFinal = cached.status === 'closed' || cached.status === 'refund';
+            if (isFinal || (Date.now() - (cached.fetchedAt || 0) < 20000)) {
+                return cached;
+            }
+        }
 
         try {
             const res = await fetch(`https://funpay.com/orders/${orderId}/`, { credentials: 'include' });
@@ -744,14 +803,11 @@
             let qty = null;
             let charName = null;
             let server = null;
-            let status = 'paid';
+            let status = null;
 
-            const h1Status = doc.querySelector('.page-header span.text-success, .page-header span.text-warning, .page-header span.text-danger, .page-header span.text-muted, .order-status');
+            const h1Status = doc.querySelector('.page-header span.text-primary, .page-header span.text-success, .page-header span.text-warning, .page-header span.text-danger, .page-header span.text-info, .page-header span.text-muted, .order-status');
             if (h1Status) {
-                const sTxt = h1Status.textContent.trim().toLowerCase();
-                if (/закрыт|завершен|confirmed|closed/i.test(sTxt)) status = 'closed';
-                else if (/возврат|refund|отменен/i.test(sTxt)) status = 'refund';
-                else if (/оплачен|оплата получена|paid/i.test(sTxt)) status = 'paid';
+                status = parseAuthoritativeOrderStatus(h1Status.textContent);
             }
 
             const gameEl = doc.querySelector('.param-list .param-item div.text-bold a, .param-list .param-item div.text-bold');
@@ -767,7 +823,9 @@
                 let val = valEl ? valEl.textContent.trim() : '';
                 val = val.replace(/\s+/g, ' ');
 
-                if (/сумма|стоимость|цена|price/i.test(label) && val) {
+                if (!status && /^(?:статус|status)$/i.test(label) && val) {
+                    status = parseAuthoritativeOrderStatus(val);
+                } else if (/сумма|стоимость|цена|price/i.test(label) && val) {
                     price = val;
                 } else if (/количество|кол-во|колво|qty|quantity/i.test(label) && val) {
                     qty = val;
@@ -788,7 +846,7 @@
                 if (pm) price = pm[1].trim();
             }
 
-            const data = { price, title, status, charName, server, qty };
+            const data = { price, title, status, charName, server, qty, fetchedAt: Date.now(), sysEventCount };
             _orderPageCache.set(orderId, data);
             return data;
         } catch (e) {
@@ -843,20 +901,14 @@
     let _sidebarSettings = { ...DEFAULT_CHAT_SIDEBAR_SETTINGS };
 
     async function loadChatSidebarSettings() {
-        return new Promise(resolve => {
-            try {
-                const storage = (typeof browser !== 'undefined' ? browser : chrome).storage?.local;
-                if (!storage) return resolve();
-                storage.get(['foxenChatSidebarSettings'], res => {
-                    if (res && res.foxenChatSidebarSettings) {
-                        _sidebarSettings = { ...DEFAULT_CHAT_SIDEBAR_SETTINGS, ...res.foxenChatSidebarSettings };
-                    }
-                    resolve();
-                });
-            } catch (_) {
-                resolve();
+        try {
+            const storage = (typeof browser !== 'undefined' ? browser : chrome).storage?.local;
+            if (!storage) return;
+            const res = await storage.get(['foxenChatSidebarSettings']);
+            if (res && res.foxenChatSidebarSettings) {
+                _sidebarSettings = { ...DEFAULT_CHAT_SIDEBAR_SETTINGS, ...res.foxenChatSidebarSettings };
             }
-        });
+        } catch (_) {}
     }
 
     function applyChatSidebarSettings(cfg) {
@@ -993,20 +1045,24 @@
         const storageKey = `fxn_buyer_note_${username.toLowerCase()}`;
         const storage = (typeof browser !== 'undefined' ? browser : chrome).storage.local;
 
-        storage.get([storageKey], (res) => {
-            if (res && res[storageKey] && card.dataset.buyer === username) {
-                textarea.value = res[storageKey];
-            }
-        });
+        Promise.resolve(storage.get([storageKey]))
+            .then((res) => {
+                if (res && res[storageKey] && card.dataset.buyer === username) {
+                    textarea.value = res[storageKey];
+                }
+            })
+            .catch(() => {});
 
         textarea.oninput = () => {
             clearTimeout(_noteSaveTimeout);
             _noteSaveTimeout = setTimeout(() => {
                 const val = textarea.value.trim();
-                storage.set({ [storageKey]: val }, () => {
-                    statusEl.classList.add('visible');
-                    setTimeout(() => statusEl.classList.remove('visible'), 1600);
-                });
+                Promise.resolve(storage.set({ [storageKey]: val }))
+                    .then(() => {
+                        statusEl.classList.add('visible');
+                        setTimeout(() => statusEl.classList.remove('visible'), 1600);
+                    })
+                    .catch(() => {});
             }, 350);
         };
     }
@@ -1041,20 +1097,26 @@
                     for (let i = 1; i < existingBadges.length; i++) existingBadges[i].remove();
                 }
 
-                const fetched = await fetchOrderPageDetails(orderId);
+                const fetched = await fetchOrderPageDetails(orderId, domInfo.sysEventCount);
 
-                let status = domInfo.status;
-                if (status !== 'closed' && status !== 'refund') {
-                    if (fetched?.status && fetched.status !== 'paid') status = fetched.status;
-                    else if (dbOrder?.orderStatus === 'closed') status = 'closed';
-                    else if (dbOrder?.orderStatus === 'refunded') status = 'refund';
-                    else if (fetched?.status) status = fetched.status;
+                const dbMatchesOrder = Boolean(
+                    dbOrder &&
+                    String(dbOrder.orderId || '').toUpperCase() === String(orderId).toUpperCase()
+                );
+                let dbStatus = null;
+                if (dbMatchesOrder) {
+                    const s = String(dbOrder.orderStatus || '').trim().toLowerCase();
+                    if (s === 'closed') dbStatus = 'closed';
+                    else if (s === 'refunded' || s === 'refund') dbStatus = 'refund';
+                    else if (s === 'paid') dbStatus = 'paid';
                 }
 
-                if (status === 'closed' || status === 'refund') {
-                    const cached = _orderPageCache.get(orderId);
-                    if (cached) cached.status = status;
-                }
+                // Authoritative order status priority:
+                // 1. Live /orders/{id}/ page status
+                // 2. Strict FunPay system event in chat (newest first)
+                // 3. Matching orderId status from FPTSalesDB
+                // 4. Default 'paid'
+                const status = fetched?.status || domInfo.status || dbStatus || 'paid';
 
                 const price = fetched?.price || (dbOrder?.price ? `${dbOrder.price} ${dbOrder.currency || '₽'}` : domInfo.priceText);
                 const qty = fetched?.qty || domInfo.qty || null;

@@ -64,7 +64,7 @@ async function getUserAccentColor() {
 
         if (!accent) {
             const storage = (typeof browser !== 'undefined' ? browser : chrome).storage.local;
-            const data = await new Promise(r => storage.get(['foxenAccentColor', 'foxenHeaderButtonStyles', 'foxenHeaderButtons', 'foxenTheme', 'themeSettings'], r));
+            const data = await storage.get(['foxenAccentColor', 'foxenHeaderButtonStyles', 'foxenHeaderButtons', 'foxenTheme', 'themeSettings']);
             accent = data?.foxenAccentColor ||
                      data?.foxenHeaderButtonStyles?.color ||
                      data?.foxenHeaderButtons?.color ||
@@ -105,8 +105,8 @@ function injectBulkEditorStyles(accentColor = '#c026d3') {
             top: 0 !important; left: 0 !important;
             width: 100vw !important; height: 100vh !important;
             background: var(--fxn-scrim-bg, rgba(0, 0, 0, 0.65)) !important;
-            backdrop-filter: blur(var(--fxn-scrim-blur, 14px)) !important;
-            -webkit-backdrop-filter: blur(var(--fxn-scrim-blur, 14px)) !important;
+            backdrop-filter: none !important;
+            -webkit-backdrop-filter: none !important;
             z-index: 20000000 !important;
             display: flex !important;
             align-items: center !important;
@@ -128,6 +128,9 @@ function injectBulkEditorStyles(accentColor = '#c026d3') {
             box-shadow: var(--fxn-shadow, 0 24px 60px rgba(0, 0, 0, 0.8)) !important;
             backdrop-filter: blur(var(--fxn-glass-blur, 16px)) saturate(160%) !important;
             -webkit-backdrop-filter: blur(var(--fxn-glass-blur, 16px)) saturate(160%) !important;
+            transform: translateZ(0);
+            backface-visibility: hidden;
+            -webkit-backface-visibility: hidden;
             width: 94% !important;
             max-width: 820px !important;
             max-height: 90vh !important;
@@ -693,18 +696,46 @@ async function openBulkEditor() {
 
                     <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:12px;">
                         <div class="fp-bulk-field">
-                            <label class="fp-bulk-label" for="fp-bulk-new-name">Новое название (пусто — не менять)</label>
+                            <label class="fp-bulk-label" for="fp-bulk-new-name">Новое название (RU) — пусто не менять</label>
                             <input type="text" id="fp-bulk-new-name" class="fp-bulk-input" placeholder="{current}">
                         </div>
                         <div class="fp-bulk-field">
-                            <label class="fp-bulk-label" for="fp-bulk-new-msg">Сообщение покупателю (пусто — не менять)</label>
+                            <label class="fp-bulk-label" for="fp-bulk-new-msg">Сообщение покупателю (RU) — пусто не менять</label>
                             <input type="text" id="fp-bulk-new-msg" class="fp-bulk-input" placeholder="Не изменять">
                         </div>
                     </div>
 
-                    <div class="fp-bulk-field">
-                        <label class="fp-bulk-label" for="fp-bulk-new-desc">Новое описание (пусто — не менять)</label>
+                    <div class="fp-bulk-field" style="margin-bottom:12px;">
+                        <label class="fp-bulk-label" for="fp-bulk-new-desc">Новое описание (RU) — пусто не менять</label>
                         <textarea id="fp-bulk-new-desc" class="fp-bulk-textarea" placeholder="Не изменять" rows="2" style="resize:vertical;"></textarea>
+                    </div>
+
+                    <div style="padding-top:10px;border-top:1px solid var(--fxn-divider-color, rgba(255,255,255,0.06));display:flex;flex-direction:column;gap:10px;">
+                        <div class="fp-bulk-field">
+                            <label class="fp-bulk-label" for="fp-bulk-en-mode">Английские поля (EN)</label>
+                            <select id="fp-bulk-en-mode" class="fp-bulk-select">
+                                <option value="auto_translate" selected>Английские поля (EN): Авто-перевод RU → EN</option>
+                                <option value="manual">Английские поля (EN): Заполнить вручную</option>
+                                <option value="none">Английские поля (EN): Не изменять</option>
+                            </select>
+                        </div>
+
+                        <div id="fp-bulk-en-manual-box" style="display:none;flex-direction:column;gap:10px;">
+                            <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
+                                <div class="fp-bulk-field">
+                                    <label class="fp-bulk-label" for="fp-bulk-new-name-en">Новое название (EN) — пусто не менять</label>
+                                    <input type="text" id="fp-bulk-new-name-en" class="fp-bulk-input" placeholder="{current}">
+                                </div>
+                                <div class="fp-bulk-field">
+                                    <label class="fp-bulk-label" for="fp-bulk-new-msg-en">Сообщение покупателю (EN) — пусто не менять</label>
+                                    <input type="text" id="fp-bulk-new-msg-en" class="fp-bulk-input" placeholder="Не изменять">
+                                </div>
+                            </div>
+                            <div class="fp-bulk-field">
+                                <label class="fp-bulk-label" for="fp-bulk-new-desc-en">Новое описание (EN) — пусто не менять</label>
+                                <textarea id="fp-bulk-new-desc-en" class="fp-bulk-textarea" placeholder="Не изменять" rows="2" style="resize:vertical;"></textarea>
+                            </div>
+                        </div>
                     </div>
                 </div>
 
@@ -728,6 +759,11 @@ async function openBulkEditor() {
                             <label class="fp-bulk-chip"><input type="checkbox" id="fp-bulk-fr-name" checked> Названию</label>
                             <label class="fp-bulk-chip"><input type="checkbox" id="fp-bulk-fr-desc" checked> Описанию</label>
                             <label class="fp-bulk-chip"><input type="checkbox" id="fp-bulk-fr-msg"> Сообщению</label>
+                        </div>
+                        <div class="fp-bulk-chip-group">
+                            <span style="font-size:11.5px;color:#64748b;font-weight:600;">Языки:</span>
+                            <label class="fp-bulk-chip"><input type="checkbox" id="fp-bulk-fr-ru" checked> Русский (RU)</label>
+                            <label class="fp-bulk-chip"><input type="checkbox" id="fp-bulk-fr-en" checked> Английский (EN)</label>
                         </div>
                         <div class="fp-bulk-chip-group">
                             <span style="font-size:11.5px;color:#64748b;font-weight:600;">Параметры:</span>
@@ -908,6 +944,15 @@ async function openBulkEditor() {
         });
     });
 
+    // English mode toggle shows/hides manual EN fields
+    const enModeSelect = $('fp-bulk-en-mode');
+    const enManualBox  = $('fp-bulk-en-manual-box');
+    if (enModeSelect && enManualBox) {
+        enModeSelect.addEventListener('change', () => {
+            enManualBox.style.display = enModeSelect.value === 'manual' ? 'flex' : 'none';
+        });
+    }
+
     // Price mode enables/disables the value field and shows the unit
     const priceMode = $('fp-bulk-price-mode');
     const priceVal  = $('fp-bulk-price-value');
@@ -964,9 +1009,15 @@ async function openBulkEditor() {
             return;
         }
 
-        const newName = $('fp-bulk-new-name').value.trim();
-        const newDesc = $('fp-bulk-new-desc').value.trim();
-        const newMsg  = $('fp-bulk-new-msg').value.trim();
+        const newName   = $('fp-bulk-new-name').value.trim();
+        const newDesc   = $('fp-bulk-new-desc').value.trim();
+        const newMsg    = $('fp-bulk-new-msg').value.trim();
+
+        const enMode    = $('fp-bulk-en-mode')?.value || 'auto_translate';
+        const newNameEn = $('fp-bulk-new-name-en')?.value.trim() || '';
+        const newDescEn = $('fp-bulk-new-desc-en')?.value.trim() || '';
+        const newMsgEn  = $('fp-bulk-new-msg-en')?.value.trim() || '';
+        const hasManualEn = enMode === 'manual' && (newNameEn || newDescEn || newMsgEn);
 
         const pMode  = priceMode.value;
         const pVal   = parseFloat(priceVal.value);
@@ -988,6 +1039,8 @@ async function openBulkEditor() {
             desc: $('fp-bulk-fr-desc').checked,
             msg:  $('fp-bulk-fr-msg').checked,
         };
+        const frRu    = $('fp-bulk-fr-ru') ? $('fp-bulk-fr-ru').checked : true;
+        const frEn    = $('fp-bulk-fr-en') ? $('fp-bulk-fr-en').checked : true;
         const frRegex = $('fp-bulk-fr-regex').checked;
         const frCase  = $('fp-bulk-fr-case').checked;
         const frWord  = $('fp-bulk-fr-word').checked;
@@ -1015,14 +1068,14 @@ async function openBulkEditor() {
             showNotification('Укажите корректное значение количества', true);
             return;
         }
-        if (!newName && !newDesc && !newMsg && !priceWanted && !amountWanted && !frActive) {
+        if (!newName && !newDesc && !newMsg && !hasManualEn && !priceWanted && !amountWanted && !(frActive && (frRu || frEn))) {
             showNotification('Укажите хотя бы одно изменение', true);
             return;
         }
 
         const applyFindReplace = (text) => {
             if (!frActive || !frRe || text == null) return text;
-            return text.replace(frRe, frReplace);
+            return String(text).replace(frRe, frReplace);
         };
 
         const applyBtn = $('fp-bulk-apply-btn');
@@ -1038,16 +1091,94 @@ async function openBulkEditor() {
         const total = selected.length;
         let processed = 0;
 
-        const setField = (data, base, value) => {
+        const hasCyrillic = (str) => typeof str === 'string' && /[а-яё]/i.test(str);
+        const hasVars = (tpl) => /\{(?:current|lotname)\}/i.test(String(tpl || ''));
+
+        const translateCache = new Map();
+        const translateToEn = async (text) => {
+            const raw = String(text || '').trim();
+            if (!raw) return '';
+            if (!hasCyrillic(raw)) return raw;
+            if (translateCache.has(raw)) return translateCache.get(raw);
+
+            // Пробуем построчный перевод через fxnTranslateText (отлично сохраняет структуру и английские слова)
+            const lines = raw.split('\n');
+            const translatedLines = [];
+            let anyFailed = false;
+            for (const line of lines) {
+                if (!line.trim() || !hasCyrillic(line)) {
+                    translatedLines.push(line);
+                    continue;
+                }
+                const tr = await new Promise((resolve) => {
+                    chrome.runtime.sendMessage(
+                        { action: 'fxnTranslateText', text: line, sourceLang: 'ru', targetLang: 'en', useAi: false },
+                        (res) => {
+                            if (chrome.runtime.lastError || !res?.success || !res.text) resolve(null);
+                            else resolve(res.text);
+                        }
+                    );
+                });
+                if (tr !== null) {
+                    translatedLines.push(tr);
+                } else {
+                    anyFailed = true;
+                    break;
+                }
+            }
+
+            let finalEn = !anyFailed ? translatedLines.join('\n').trim() : '';
+            if (!finalEn) {
+                // Fallback на translateLotText (AI + встроенный многоуровневый fallback)
+                const aiRes = await new Promise((resolve) => {
+                    chrome.runtime.sendMessage(
+                        { action: 'translateLotText', data: { title: '', description: raw, buyerMessage: '' } },
+                        (res) => {
+                            if (chrome.runtime.lastError) resolve(null);
+                            else resolve(res || null);
+                        }
+                    );
+                });
+                if (aiRes?.success && aiRes.data?.description) {
+                    finalEn = String(aiRes.data.description).trim();
+                }
+            }
+
+            if (finalEn) {
+                translateCache.set(raw, finalEn);
+                return finalEn;
+            }
+            return raw;
+        };
+
+        const setField = (data, base, value, lang = 'ru') => {
+            if (lang === 'en') {
+                if (`fields[${base}][en]` in data || `fields[${base}][ru]` in data) {
+                    data[`fields[${base}][en]`] = value;
+                }
+                return;
+            }
             if (`fields[${base}][ru]` in data) data[`fields[${base}][ru]`] = value;
             else if (`fields[${base}]` in data) data[`fields[${base}]`] = value;
             else data[`fields[${base}][ru]`] = value;
         };
-        const getField = (data, base) =>
-            data[`fields[${base}][ru]`] ?? data[`fields[${base}]`] ?? '';
+        const getField = (data, base, lang = 'ru') => {
+            if (lang === 'en') return data[`fields[${base}][en]`] ?? '';
+            return data[`fields[${base}][ru]`] ?? data[`fields[${base}]`] ?? '';
+        };
+        const hasEnSlot = (data, base) => (`fields[${base}][en]` in data) || (`fields[${base}][ru]` in data);
 
         const applyTemplate = (tpl, current, lotName) =>
             tpl.replace(/{current}/gi, current || '').replace(/{lotname}/gi, lotName || '');
+
+        // Предварительный перевод статичных шаблонов ОДИН раз перед циклом по всем лотам
+        const staticEnCache = {};
+        if (enMode === 'auto_translate') {
+            $('fp-bulk-progress-text').textContent = 'Перевод новых текстов на английский (EN)...';
+            if (newName && !hasVars(newName)) staticEnCache.summary = await translateToEn(newName);
+            if (newDesc && !hasVars(newDesc)) staticEnCache.desc = await translateToEn(newDesc);
+            if (newMsg  && !hasVars(newMsg))  staticEnCache.payment_msg = await translateToEn(newMsg);
+        }
 
         for (const cb of selected) {
             const offerId = cb.dataset.offerId;
@@ -1070,17 +1201,84 @@ async function openBulkEditor() {
                 if (!editData || typeof editData !== 'object') throw new Error('Нет данных лота');
 
                 const formData = { ...editData, offer_id: offerId };
-                const currentTitle = getField(editData, 'summary');
+                const currentTitleRu = getField(editData, 'summary', 'ru');
+                const currentTitleEn = getField(editData, 'summary', 'en') || currentTitleRu;
+                const changedRuFields = new Set();
 
+                // 1) Поиск и замена
                 if (frActive) {
-                    if (frFields.name) setField(formData, 'summary',     applyFindReplace(getField(editData, 'summary')));
-                    if (frFields.desc) setField(formData, 'desc',        applyFindReplace(getField(editData, 'desc')));
-                    if (frFields.msg)  setField(formData, 'payment_msg', applyFindReplace(getField(editData, 'payment_msg')));
+                    const frTargets = [
+                        { flag: frFields.name, base: 'summary' },
+                        { flag: frFields.desc, base: 'desc' },
+                        { flag: frFields.msg,  base: 'payment_msg' }
+                    ];
+                    for (const t of frTargets) {
+                        if (!t.flag) continue;
+                        if (frRu) {
+                            const prevRu = getField(editData, t.base, 'ru');
+                            const nextRu = applyFindReplace(prevRu);
+                            if (nextRu !== prevRu) {
+                                setField(formData, t.base, nextRu, 'ru');
+                                changedRuFields.add(t.base);
+                            }
+                        }
+                        if (frEn && hasEnSlot(editData, t.base)) {
+                            const prevEn = getField(editData, t.base, 'en');
+                            const nextEn = applyFindReplace(prevEn);
+                            if (nextEn !== prevEn) {
+                                setField(formData, t.base, nextEn, 'en');
+                            }
+                        }
+                    }
                 }
 
-                if (newName) setField(formData, 'summary', applyTemplate(newName, getField(formData, 'summary'), currentTitle));
-                if (newDesc) setField(formData, 'desc', applyTemplate(newDesc, getField(formData, 'desc'), currentTitle));
-                if (newMsg)  setField(formData, 'payment_msg', applyTemplate(newMsg, getField(formData, 'payment_msg'), currentTitle));
+                // 2) Основные поля RU
+                if (newName) {
+                    setField(formData, 'summary', applyTemplate(newName, getField(formData, 'summary', 'ru'), currentTitleRu), 'ru');
+                    changedRuFields.add('summary');
+                }
+                if (newDesc) {
+                    setField(formData, 'desc', applyTemplate(newDesc, getField(formData, 'desc', 'ru'), currentTitleRu), 'ru');
+                    changedRuFields.add('desc');
+                }
+                if (newMsg) {
+                    setField(formData, 'payment_msg', applyTemplate(newMsg, getField(formData, 'payment_msg', 'ru'), currentTitleRu), 'ru');
+                    changedRuFields.add('payment_msg');
+                }
+
+                // 3) Английские поля (EN)
+                if (enMode === 'manual') {
+                    if (newNameEn && hasEnSlot(editData, 'summary')) {
+                        setField(formData, 'summary', applyTemplate(newNameEn, getField(formData, 'summary', 'en'), currentTitleEn), 'en');
+                    }
+                    if (newDescEn && hasEnSlot(editData, 'desc')) {
+                        setField(formData, 'desc', applyTemplate(newDescEn, getField(formData, 'desc', 'en'), currentTitleEn), 'en');
+                    }
+                    if (newMsgEn && hasEnSlot(editData, 'payment_msg')) {
+                        setField(formData, 'payment_msg', applyTemplate(newMsgEn, getField(formData, 'payment_msg', 'en'), currentTitleEn), 'en');
+                    }
+                } else if (enMode === 'auto_translate') {
+                    const pairs = [
+                        { base: 'summary',     tpl: newName },
+                        { base: 'desc',        tpl: newDesc },
+                        { base: 'payment_msg', tpl: newMsg  }
+                    ];
+                    for (const { base, tpl } of pairs) {
+                        if (!hasEnSlot(editData, base)) continue;
+                        const updatedRu = getField(formData, base, 'ru');
+                        const currentEn = getField(formData, base, 'en');
+                        const shouldAutoFillMissing = (base === 'desc' || base === 'summary') && changedRuFields.size > 0 && updatedRu && !String(currentEn).trim();
+                        if (!changedRuFields.has(base) && !shouldAutoFillMissing) continue;
+
+                        if (!String(updatedRu).trim()) {
+                            setField(formData, base, '', 'en');
+                        } else if (tpl && staticEnCache[base] && !hasVars(tpl)) {
+                            setField(formData, base, staticEnCache[base], 'en');
+                        } else {
+                            setField(formData, base, await translateToEn(updatedRu), 'en');
+                        }
+                    }
+                }
 
                 if (priceWanted) {
                     const cur = parseFloat(editData.price);

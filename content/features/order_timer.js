@@ -49,6 +49,37 @@
         return `${m} мин`;
     }
 
+    const activeTimers = new Map(); // row -> { timerEl, expiresAt }
+    let timerInterval = null;
+    let attachDebounce = null;
+
+    function updateSingleTimer(entry) {
+        const left = entry.expiresAt - Date.now();
+        entry.timerEl.textContent = left > 0 ? `⏱ ${formatCountdown(left)}` : '⌛ Истекает';
+        entry.timerEl.classList.toggle('fp-order-timer-urgent', left < 6 * 3600000 && left > 0);
+        entry.timerEl.classList.toggle('fp-order-timer-expired', left <= 0);
+    }
+
+    function updateAllTimers() {
+        for (const [row, entry] of activeTimers.entries()) {
+            if (!row.isConnected) {
+                activeTimers.delete(row);
+                continue;
+            }
+            updateSingleTimer(entry);
+        }
+        if (activeTimers.size === 0 && timerInterval) {
+            clearInterval(timerInterval);
+            timerInterval = null;
+        }
+    }
+
+    function ensureTimerLoop() {
+        if (!timerInterval && activeTimers.size > 0) {
+            timerInterval = setInterval(updateAllTimers, 60000);
+        }
+    }
+
     function attachTimers() {
         // Only on pages with orders in "paid" (info) status = awaiting confirmation
         document.querySelectorAll('a.tc-item.info').forEach(row => {
@@ -57,30 +88,26 @@
             const orderDate = parseDateFromRow(row);
             if (!orderDate) return;
 
-            const expiresAt = new Date(orderDate.getTime() + FP_CONFIRM_HOURS * 3600000);
-            const msLeft = expiresAt - Date.now();
-
+            const expiresAt = orderDate.getTime() + FP_CONFIRM_HOURS * 3600000;
             const timerEl = document.createElement('div');
             timerEl.className = 'fp-order-timer';
 
-            const update = () => {
-                const left = expiresAt - Date.now();
-                timerEl.textContent = left > 0 ? `⏱ ${formatCountdown(left)}` : '⌛ Истекает';
-                timerEl.classList.toggle('fp-order-timer-urgent', left < 6 * 3600000 && left > 0);
-                timerEl.classList.toggle('fp-order-timer-expired', left <= 0);
-            };
-
-            update();
-            const iv = setInterval(update, 60000);
-
-            // Clean up when row removed
-            new MutationObserver((_, obs) => {
-                if (!document.body.contains(row)) { clearInterval(iv); obs.disconnect(); }
-            }).observe(document.body, { childList: true, subtree: true });
+            const entry = { timerEl, expiresAt };
+            updateSingleTimer(entry);
+            activeTimers.set(row, entry);
 
             const dateEl = row.querySelector('.tc-date');
             if (dateEl) dateEl.appendChild(timerEl);
         });
+        ensureTimerLoop();
+    }
+
+    function scheduleAttachTimers() {
+        if (attachDebounce) return;
+        attachDebounce = setTimeout(() => {
+            attachDebounce = null;
+            attachTimers();
+        }, 250);
     }
 
     function init() {
@@ -89,7 +116,7 @@
         if (!isOrdersPage) return;
 
         attachTimers();
-        new MutationObserver(attachTimers)
+        new MutationObserver(scheduleAttachTimers)
             .observe(document.getElementById('content') || document.body, { childList: true, subtree: true });
     }
 

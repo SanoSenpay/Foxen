@@ -1,6 +1,7 @@
 // background/smart_bump.js - Foxen 2.8
 import { getAuthDetailsForBackground, fetchWithTabFallback } from './auth_helper.js';
 import { parseHtmlViaOffscreen } from './offscreen_helper.js';
+import { filterBumpCategories, filterModalNodeIds } from './autobump.js';
 
 export const SMART_BUMP_ALARM = 'foxenSmartBump';
 const STATE_KEY = 'foxenSmartBumpState'; // { [categoryUrl]: { nextRaiseAt, name } }
@@ -32,7 +33,8 @@ async function getAuth() {
 }
 
 // Raise one category. Returns { ok, waitSec, name } - waitSec is when to try again.
-async function raiseCategory(categoryUrl, auth) {
+async function raiseCategory(categoryUrl, auth, filterSets = {}) {
+    const { excludedNodeIds = null, allowedNodeIds = null } = filterSets;
     const headers = {
         'content-type': 'application/x-www-form-urlencoded; charset=UTF-8',
         'x-requested-with': 'XMLHttpRequest',
@@ -58,7 +60,8 @@ async function raiseCategory(categoryUrl, auth) {
 
     // FunPay may ask to confirm multiple subcategories via a modal.
     if (json.modal) {
-        const ids = Array.from(json.modal.matchAll(/<input[^>]*value="(\d+)"/g), m => m[1]);
+        const rawIds = Array.from(json.modal.matchAll(/<input[^>]*value="(\d+)"/g), m => m[1]);
+        const ids = filterModalNodeIds(rawIds, excludedNodeIds, allowedNodeIds);
         if (ids.length) {
             body = new URLSearchParams();
             body.append('game_id', gameId);
@@ -66,6 +69,8 @@ async function raiseCategory(categoryUrl, auth) {
             ids.forEach(id => body.append('node_ids[]', id));
             res = await fetchWithTabFallback('https://funpay.com/lots/raise', { method: 'POST', headers, body: body.toString(), credentials: 'include' });
             json = await res.json().catch(() => ({}));
+        } else if (rawIds.length) {
+            return { ok: false, waitSec: 3600, name, excluded: true };
         }
     }
 
@@ -119,21 +124,23 @@ export async function runSmartBumpCycle() {
         // FALLBACK: Arm a fallback alarm so if the service worker dies during the loop, it still recovers.
     await (typeof browser !== 'undefined' ? browser : chrome).alarms.create(SMART_BUMP_ALARM + '_fallback', { delayInMinutes: 10 });
 
-    const { foxenSelectiveBumpEnabled, foxenSelectedBumpCategories, foxenBumpOnlyAutoDelivery } =
-        await (typeof browser !== 'undefined' ? browser : chrome).storage.local.get(['foxenSelectiveBumpEnabled', 'foxenSelectedBumpCategories', 'foxenBumpOnlyAutoDelivery']);
+    const storageOpts = await (typeof browser !== 'undefined' ? browser : chrome).storage.local.get([
+        'foxenSelectiveBumpEnabled',
+        'foxenSelectedBumpCategories',
+        'foxenBumpOnlyAutoDelivery',
+        'foxenExcludedBumpCategories'
+    ]);
 
     const auth = await getAuth();
     if (!auth) { logToTabs('Умное поднятие: нет авторизации (golden_key/csrf).'); return; }
 
     const userUrl = `https://funpay.com/users/${auth.userId}/`;
     const userHtml = await (await fetchWithTabFallback(userUrl, { credentials: 'include', headers: auth.cookies ? { cookie: auth.cookies } : {} })).text();
-    let categories = await parseHtmlViaOffscreen(userHtml, 'parseUserCategories');
-    if (!Array.isArray(categories)) categories = [];
+    let rawCategories = await parseHtmlViaOffscreen(userHtml, 'parseUserCategories');
+    if (!Array.isArray(rawCategories)) rawCategories = [];
 
-    if (foxenBumpOnlyAutoDelivery) categories = categories.filter(c => c.hasAutoDelivery);
-    if (foxenSelectiveBumpEnabled && foxenSelectedBumpCategories?.length) {
-        categories = categories.filter(c => foxenSelectedBumpCategories.includes(c.id));
-    } else if (foxenSelectiveBumpEnabled) {
+    const { filtered: categories, excludedNodeIds, allowedNodeIds, selectiveEmpty } = filterBumpCategories(rawCategories, storageOpts);
+    if (selectiveEmpty) {
         logToTabs('Умное поднятие: выборочный режим включён, но категории не выбраны.');
         return;
     }
@@ -152,13 +159,14 @@ export async function runSmartBumpCycle() {
         }
 
         try {
-            const { ok, waitSec, name } = await raiseCategory(url, auth);
+            const { ok, waitSec, name, excluded } = await raiseCategory(url, auth, { excludedNodeIds, allowedNodeIds });
             const nextRaiseAt = now + Math.max(waitSec, 30) * 1000;
             state[url] = { nextRaiseAt, name };
             soonest = Math.min(soonest, nextRaiseAt);
             if (ok) anyRaised = true;
             logToTabs(ok ? `Поднято: ${name}. Следующее через ~${Math.round(waitSec / 60)} мин.`
-                         : `Не поднято: ${name}. Повтор через ~${Math.round(waitSec / 60)} мин.`);
+                         : (excluded ? `Пропущено (исключено настройками): ${name}.`
+                                     : `Не поднято: ${name}. Повтор через ~${Math.round(waitSec / 60)} мин.`));
         } catch (e) {
             state[url] = { nextRaiseAt: now + 600000, name: url };
             soonest = Math.min(soonest, state[url].nextRaiseAt);

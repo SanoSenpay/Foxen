@@ -26,7 +26,7 @@ const FPT_FEATURE_REGISTRY = [
         label: 'Поиск продавца на RMTHub',
         desc: 'Поле в верхней панели сайта (плейсхолдер «Продавец») с кнопкой-иконкой пользователя - ищет профиль продавца по точному нику на RMTHub.',
         group: 'Шапка сайта',
-        selector: '#fp-rmthub-form',
+        selector: '#fp-rmthub-form, .fp-rmthub-form, #header .navbar-form.fp-rmthub-form, .fxn-nav-search-popover #fp-rmthub-form, #fp-rmthub-drop',
         preview: { kind: 'html', html: '<div class="fxn-pv-rmthub"><span>Продавец</span> <span class="fxn-pv-rmthub-ico">👤</span></div>' }
     },
     // ───────────── Профиль пользователя ─────────────
@@ -121,6 +121,14 @@ const FPT_FEATURE_REGISTRY = [
         group: 'Чат: шапка диалога',
         selector: '.fxn-order-badge-panel',
         preview: { kind: 'html', html: '<div class="fxn-pv-menu" style="border-radius:8px;padding:6px 10px;background:rgba(124,92,255,0.1);border:1px solid rgba(124,92,255,0.3);"><span>📦 #ABC12345 · <span style="color:#22c55e;font-weight:bold;">Оплачен</span></span></div>' }
+    },
+    {
+        id: 'chat_folders',
+        label: 'Панель папок чатов слева',
+        desc: 'Вертикальная панель папок слева от списка диалогов на странице чата (перетаскивание, ПКМ и кнопка «+»). При отключении панель полностью скрывается и возвращается стандартная ширина чата.',
+        group: 'Чат: шапка диалога',
+        selector: '#fxnChatFoldersRail, #fxnCfContextMenu, #fxnCfEditorOverlay',
+        preview: { kind: 'html', html: '<div class="fxn-pv-menu" style="display:flex;gap:8px;align-items:center;padding:6px 10px;border-radius:8px;"><span>≡ Все</span><span>◷ Заказы</span><span>+</span></div>' }
     },
 
     // ───────────── Чат: выпадающее меню «⋮» ─────────────

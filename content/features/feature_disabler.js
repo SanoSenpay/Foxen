@@ -12,6 +12,20 @@ function fxnGetRegistry() {
            (typeof window !== 'undefined' && window.FPT_FEATURE_REGISTRY) || [];
 }
 
+function fxnGetExtApi() {
+    return (typeof browser !== 'undefined' && browser.storage)
+        ? browser
+        : (typeof chrome !== 'undefined' && chrome.storage ? chrome : null);
+}
+
+function fxnBoostSelector(sel) {
+    return String(sel || '')
+        .split(',')
+        .map(s => s.trim())
+        .filter(Boolean)
+        .map(s => (/^(?:html|body)\b/i.test(s) ? s : `html body ${s}`));
+}
+
 // Build/refresh the CSS that hides disabled features. Locked features are never hidden.
 function fxnApplyDisabledCss(disabledIds) {
     const reg = fxnGetRegistry();
@@ -20,7 +34,7 @@ function fxnApplyDisabledCss(disabledIds) {
     reg.forEach(entry => {
         if (entry.locked) return;                 // locked = cannot be disabled
         if (!disabled.has(entry.id)) return;
-        if (entry.selector) selectors.push(entry.selector);
+        if (entry.selector) selectors.push(...fxnBoostSelector(entry.selector));
     });
     let styleEl = document.getElementById(FPT_DISABLED_STYLE_ID);
     if (!selectors.length) {
@@ -39,15 +53,17 @@ function fxnApplyDisabledCss(disabledIds) {
 async function fxnApplyDisabledFeatures(disabledIds) {
     let ids = disabledIds;
     if (!Array.isArray(ids)) {
-        const data = await (typeof browser !== 'undefined' ? browser : chrome).storage.local.get('foxenDisabledFeatures');
-        ids = Array.isArray(data.foxenDisabledFeatures) ? data.foxenDisabledFeatures : [];
+        const extApi = fxnGetExtApi();
+        const data = extApi ? await extApi.storage.local.get('foxenDisabledFeatures') : {};
+        ids = Array.isArray(data?.foxenDisabledFeatures) ? data.foxenDisabledFeatures : [];
     }
     fxnApplyDisabledCss(ids);
 }
 
 // Live updates without reload.
-if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.onChanged) {
-    chrome.storage.onChanged.addListener((changes, area) => {
+const _fxnDisablerApi = fxnGetExtApi();
+if (_fxnDisablerApi?.storage?.onChanged) {
+    _fxnDisablerApi.storage.onChanged.addListener((changes, area) => {
         if (area !== 'local' || !changes.foxenDisabledFeatures) return;
         const ids = Array.isArray(changes.foxenDisabledFeatures.newValue)
             ? changes.foxenDisabledFeatures.newValue : [];

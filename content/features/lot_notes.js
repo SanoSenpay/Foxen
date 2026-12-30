@@ -62,8 +62,8 @@
         s.id = 'fxn-notes-styles';
         s.textContent = `
         .fxn-note-ov{position:fixed;inset:0;z-index:2147483600;display:flex;align-items:center;justify-content:center;
-            background:var(--fxn-scrim-bg, rgba(8,9,14,0.65));backdrop-filter:blur(var(--fxn-scrim-blur, 10px));
-            -webkit-backdrop-filter:blur(var(--fxn-scrim-blur, 10px));font-family:var(--fxn-font-sans);}
+            background:var(--fxn-scrim-bg, rgba(8,9,14,0.65));backdrop-filter:none;
+            -webkit-backdrop-filter:none;font-family:var(--fxn-font-sans);}
         .fxn-note-modal{width:min(540px,94vw);max-height:88vh;display:flex;flex-direction:column;
             background:var(--fxn-content-color,#141414);color:var(--fxn-text-main,#f4f4f3);
             border:1px solid var(--fxn-divider-color,rgba(255,255,255,0.08));border-radius:20px;

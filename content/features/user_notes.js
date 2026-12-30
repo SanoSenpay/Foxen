@@ -192,6 +192,8 @@ function onDocClickClosePopover(e) {
 
 function openChatPopover(contactItem, anchorBtn) {
     closePopover();
+    document.getElementById('fxnCfContextMenu')?.remove();
+    document.getElementById('fxnChatContactMenu')?.remove();
     const userId = contactItem.dataset.id;
     if (!userId) return;
 
@@ -439,14 +441,19 @@ function openLabelManager() {
 /* ------------------------------------------------------------------ */
 
 function buildChatHeaderMenu() {
+    let _unMenuTimer = null;
     const observer = new MutationObserver(() => {
-        const chatMenu = document.querySelector('.chat-header .dropdown-menu');
-        if (chatMenu && !chatMenu.dataset.foxenStatusMenu) {
-            chatMenu.dataset.foxenStatusMenu = 'true';
-            renderHeaderMenu(chatMenu);
-        }
+        if (_unMenuTimer) return;
+        _unMenuTimer = setTimeout(() => {
+            _unMenuTimer = null;
+            const chatMenu = document.querySelector('.chat-header .dropdown-menu');
+            if (chatMenu && !chatMenu.dataset.foxenStatusMenu) {
+                chatMenu.dataset.foxenStatusMenu = 'true';
+                renderHeaderMenu(chatMenu);
+            }
+        }, 250);
     });
-    observer.observe(document.body, { childList: true, subtree: true });
+    observer.observe(document.getElementById('content') || document.body, { childList: true, subtree: true });
 }
 
 function renderHeaderMenu(chatMenu) {
@@ -565,4 +572,16 @@ async function initializeUserNotes() {
         });
     });
     observer.observe(contactsNode, { childList: true, subtree: true });
+}
+
+if (typeof window !== 'undefined') {
+    window.__fxnChatNotesApi = {
+        getLabels: () => (Array.isArray(foxenCustomLabels) ? foxenCustomLabels : []),
+        getUserStatus: (uid) => (uid && userStatuses[uid] ? userStatuses[uid] : null),
+        setUserStatus: (uid, status) => setUserStatus(uid, status),
+        isPinned: (uid) => isPinned(uid),
+        togglePin: (uid) => togglePin(uid),
+        openLabelManager: () => openLabelManager(),
+        closePopover: () => closePopover()
+    };
 }

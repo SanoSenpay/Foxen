@@ -1,9 +1,9 @@
-const VERCEL_API_URL = 'https://ai.foxen.site/api/ai'; 
-const API_SECRET_KEY = 'fptoolsdim';
+const VERCEL_API_URL = 'https://ai.foxen.cc/api/ai'; 
+const API_SECRET_KEY = 'foxen_edge_client_v4_9k2m7p';
 
 /**
  * Генерация плавающей криптографической подписи запроса (Rolling HMAC)
- * Защищает ai.foxen.site от паразитного использования сторонними бэкендами.
+ * Защищает ai.foxen.cc от паразитного использования сторонними бэкендами.
  */
 async function generateFoxenAiSignature(bodyStr, timestamp) {
     try {
@@ -25,20 +25,55 @@ const SYSTEM_PROMPT = 'Ты — профессиональный ИИ-ассис
  * Удаляет сторонние контакты (Telegram юзернеймы/ссылки, Discord, VK, телефоны)
  * во избежание бана аккаунта пользователя на FunPay.
  */
-function stripExternalContacts(t) {
+export function stripExternalContacts(t) {
     if (typeof t !== 'string') return t;
     return t
         // 1. Прямые ссылки t.me/..., telegram.me/..., tg://...
         .replace(/(?:https?:\/\/)?(?:t\.me|telegram\.me|tg:\/\/)[^\s\n]+/gi, '')
         // 2. Ссылки Discord, VK, WhatsApp, Viber
-        .replace(/(?:https?:\/\/)?(?:discord\.(?:gg|com\/invite)|vk\.com|wa\.me|viber\:\/\/)[^\s\n]+/gi, '')
-        // 3. Упоминания "тг/tg/telegram/дискорд/discord/вк/vk" с юзернеймом или телефоном
-        .replace(/(?:связь|писать|пишите|мой|наш)?\s*(?:в|через|по)?\s*(?:тг|tg|telegram|дискорд|discord|вк|vk|вайбер|viber|ватсап|whatsapp)\s*[:\-=]?\s*@?[a-zA-Z0-9_\.]{3,}/gi, '')
-        // 4. Юзернеймы Telegram вида @username (буквы, цифры, подчёркивание от 4 до 32 символов)
-        .replace(/@([a-zA-Z0-9_]{4,32})/g, '')
+        .replace(/(?:https?:\/\/)?(?:discord\.(?:gg|com\/invite)|vk\.com|wa\.me|viber:\/\/)[^\s\n]+/gi, '')
+        // 3. Явные призывы перейти в мессенджер (требуют слово-призыв или разделитель : / = или @username),
+        //    чтобы НЕ удалять названия товаров вроде "Discord Nitro", "Telegram Stars", "VK Play", "shotgun".
+        .replace(/(?<![a-zA-Zа-яА-ЯёЁ0-9_])(?:(?:связь|писать|пишите|напиши|напишите|обращаться|мой|наш)\s+(?:(?:в|через|по)\s+)?(?:тг|tg|телеграм|telegram|дискорд|discord|вк|vk|вайбер|viber|ватсап|whatsapp)\s*[:\-=]?\s*@?[a-zA-Z0-9_\.]{3,}|(?:тг|tg|телеграм|telegram|дискорд|discord|вк|vk|вайбер|viber|ватсап|whatsapp)\s*(?:[:=]\s*@?[a-zA-Z0-9_\.]{3,}|\s+@[a-zA-Z0-9_\.]{3,}))/gi, '')
+        // 4. Юзернеймы Telegram вида @username (не внутри email)
+        .replace(/(?<![a-zA-Z0-9_])@[a-zA-Z0-9_]{4,32}/g, '')
         // 5. Повторные пустые пробелы
         .replace(/ {2,}/g, ' ')
         .trim();
+}
+
+/**
+ * Нормализация пробелов и переносов строк БЕЗ вырезания контактов/слов.
+ */
+export function fxnNormWhitespace(t) {
+    if (typeof t !== 'string') return t;
+    return t
+        .replace(/\r\n?/g, '\n')
+        .replace(/[ \t]+\n/g, '\n')
+        .replace(/\n{3,}/g, '\n\n')
+        .trim();
+}
+
+export function hasCyrillic(str) {
+    return typeof str === 'string' && /[а-яё]/i.test(str);
+}
+
+/**
+ * Проверяет, что при переводе смешанного RU+EN текста ИИ не удалил уже существовавшие английские слова.
+ */
+export function checkEnglishPreservation(source, translated) {
+    if (!source || typeof source !== 'string') return true;
+    const srcTrim = source.trim();
+    if (!srcTrim) return true;
+    if (!translated || typeof translated !== 'string' || !translated.trim()) return false;
+
+    const latinWords = Array.from(new Set((srcTrim.match(/[A-Za-z]{3,}/g) || []).map(w => w.toLowerCase())));
+    if (latinWords.length < 2) return true;
+
+    const trLower = translated.toLowerCase();
+    const kept = latinWords.filter(w => trLower.includes(w)).length;
+    const required = latinWords.length <= 2 ? latinWords.length : Math.ceil(latinWords.length * 0.6);
+    return kept >= required;
 }
 
 /**
@@ -46,12 +81,7 @@ function stripExternalContacts(t) {
  */
 function fxnNorm(t) {
     if (typeof t !== 'string') return t;
-    const sanitized = stripExternalContacts(t);
-    return sanitized
-        .replace(/\r\n?/g, '\n')
-        .replace(/[ \t]+\n/g, '\n')
-        .replace(/\n{3,}/g, '\n\n')
-        .trim();
+    return fxnNormWhitespace(stripExternalContacts(t));
 }
 
 /**
@@ -261,15 +291,16 @@ async function getUserAIProvider() {
 // ---------------------------------------------------------------------------
 
 const GEMINI_CASCADE_MODELS = [
-    'gemini-2.5-flash',
-    'gemini-2.5-flash-lite',
-    'gemini-3.7-flash',
-    'gemini-2.0-flash',
-    'gemini-2.0-flash-lite',
-    'gemini-1.5-flash',
-    'gemini-1.5-flash-8b',
-    'gemini-flash-latest',
-    'gemini-2.5-pro'
+    'gemini-helium',
+    'gemini-4-hydrogen',
+    'gemini-3.8-flash',
+    'gemini-3.6-flash',
+    'gemini-3-flash-preview',
+    'gemini-3.5-flash-lite',
+    'gemini-3.1-flash-lite',
+    'gemma-4-31b-it',
+    'gemma-4-26b-a4b-it',
+    'gemini-flash-latest'
 ];
 
 const OPENROUTER_CASCADE_MODELS = [
@@ -310,8 +341,8 @@ function setModelCooldown(provider, model, errorMsg = '') {
     const key = getModelCooldownKey(provider, model);
     const msg = String(errorMsg || '').toLowerCase();
     const isDaily = msg.includes('daily') || msg.includes('per day') || msg.includes('rpd');
-    const isOverload = msg.includes('overload') || msg.includes('503') || msg.includes('temporarily');
-    const isNotFound = msg.includes('not found') || msg.includes('404') || msg.includes('is not supported');
+    const isOverload = msg.includes('overload') || msg.includes('high demand') || msg.includes('503') || msg.includes('temporarily');
+    const isNotFound = msg.includes('not found') || msg.includes('404') || msg.includes('is not supported') || msg.includes('no longer available') || msg.includes('deprecated') || msg.includes('limit: 0') || msg.includes('billing') || msg.includes('paid tier');
 
     // Кулдаун для предотвращения спама в модель с исчерпанными лимитами:
     // • Суточный лимит (RPD): 20 минут паузы
@@ -409,8 +440,7 @@ async function makeAIRequestViaUserKey(provider, apiKey, model, finalPrompt, cus
                 const url = `https://generativelanguage.googleapis.com/v1beta/models/${mdl}:generateContent?key=${apiKey}`;
                 const body = {
                     system_instruction: { parts: [{ text: sysPrompt }] },
-                    contents: [{ role: 'user', parts: [{ text: finalPrompt.trim() }] }],
-                    generationConfig: { temperature: 0.7, maxOutputTokens: 2048 }
+                    contents: [{ role: 'user', parts: [{ text: finalPrompt.trim() }] }]
                 };
 
                 const res = await fetch(url, {
@@ -428,7 +458,7 @@ async function makeAIRequestViaUserKey(provider, apiKey, model, finalPrompt, cus
                     // Фатальная ошибка: недействительный API-ключ Gemini (смена модели не поможет)
                     if (
                         res.status === 400 &&
-                        (errMsg.includes('API key not valid') || errMsg.includes('API_KEY_INVALID') || errStatus === 'INVALID_ARGUMENT') &&
+                        (errMsg.includes('API key not valid') || errMsg.includes('API_KEY_INVALID') || errMsg.includes('API key')) &&
                         !errMsg.includes('model')
                     ) {
                         throw new Error(`Недействительный API-ключ Gemini: ${errMsg}`);
@@ -1037,7 +1067,7 @@ async function getLotPresetById(presetId) {
 
     // 2. Попытка загрузить свежий каталог с сервера / GitHub
     try {
-        const res = await fetch('https://api.foxen.site/catalog/lot-presets', { cache: 'no-cache' });
+        const res = await fetch('https://api.foxen.cc/catalog/lot-presets', { cache: 'no-cache' });
         if (res.ok) {
             const data = await res.json();
             if (data && Array.isArray(data.presets)) {
@@ -1168,21 +1198,40 @@ try {
     };
 }
 
-export async function fetchAITranslation(data) {
-    const { title, description, buyerMessage } = data;
-    
-    const inputPayload = JSON.stringify({
-        title: title || "",
-        description: description || "",
-        buyerMessage: buyerMessage || ""
-    }, null, 2);
+const LOT_TRANSLATE_SYSTEM_PROMPT = 'You are a precise gaming marketplace translator (Russian to English). Translate ONLY Russian (Cyrillic) text into natural English. STRICTLY PRESERVE ALL existing English words, product names, brands, game titles, server names, abbreviations, numbers, emojis, brackets, and line structure verbatim. Never delete, drop, or omit any English words that were already in the input. Output strictly valid JSON only.';
+
+export async function fetchAITranslation(data, fallbackTranslateFn = null) {
+    const srcTitle = String(data?.title || '');
+    const srcDesc = String(data?.description || '');
+    const srcMsg = String(data?.buyerMessage || '');
+
+    const out = {
+        title: srcTitle.trim(),
+        description: srcDesc.trim(),
+        buyerMessage: srcMsg.trim()
+    };
+
+    const toTranslate = {};
+    if (out.title && hasCyrillic(out.title)) toTranslate.title = out.title;
+    if (out.description && hasCyrillic(out.description)) toTranslate.description = out.description;
+    if (out.buyerMessage && hasCyrillic(out.buyerMessage)) toTranslate.buyerMessage = out.buyerMessage;
+
+    // Если кириллицы нет ни в одном поле — оставляем английский текст как есть, ничего не удаляя
+    if (Object.keys(toTranslate).length === 0) {
+        return { success: true, data: out, source: 'passthrough' };
+    }
+
+    const inputPayload = JSON.stringify(toTranslate, null, 2);
 
     const prompt = `
-Translate the following Russian texts for a gaming marketplace into natural-sounding, grammatically correct English.
-Strictly ensure proper punctuation and capitalization (always begin sentences and words after sentence punctuation . ! ? with capital letters). Preserve emojis and any special characters or symbols. Keep the exact same line structure as the input - do NOT add extra empty lines or blank lines between items.
+Translate ONLY the Russian (Cyrillic) parts of the following gaming marketplace JSON fields into natural-sounding, grammatically correct English.
 
-Your response MUST be strictly a valid JSON object matching the input structure, with no markdown code blocks and no surrounding text.
-CRITICAL: All line breaks inside string values must be properly escaped as \\n (never use raw unescaped line breaks inside string literals).
+STRICT RULES:
+1. KEEP ALL existing English words, phrases, brand names (e.g. Discord Nitro, Telegram Premium, Steam, VK Play, ChatGPT, Minecraft, CS2, Roblox), game terms, server names, abbreviations, and codes EXACTLY as written — NEVER remove or omit them!
+2. Ensure proper punctuation and capitalization (begin sentences and words after . ! ? with capital letters).
+3. Preserve all emojis, brackets, special symbols, and the exact same line structure — do NOT add extra empty lines.
+4. Your response MUST be strictly a valid JSON object with the exact same keys as Input JSON, no markdown fences, and no surrounding text.
+5. CRITICAL: Escape all line breaks inside string values as \\n.
 
 Input JSON:
 ${inputPayload}
@@ -1190,30 +1239,66 @@ ${inputPayload}
 Output JSON:
 `;
 
-    const result = await makeAIRequest(prompt);
-    if (!result.success) return result;
-
-    const _clean = (obj) => {
-        if (obj && typeof obj === 'object') {
-            if (obj.title) obj.title = cleanTranslationOutput(fxnNorm(obj.title));
-            if (obj.description) obj.description = cleanTranslationOutput(fxnNorm(obj.description));
-            if (obj.buyerMessage) obj.buyerMessage = cleanTranslationOutput(fxnNorm(obj.buyerMessage));
-        }
-        return obj;
+    const applyFallbackForField = async (key) => {
+        if (typeof fallbackTranslateFn !== 'function') return null;
+        try {
+            const fbRes = await fallbackTranslateFn(toTranslate[key]);
+            if (fbRes && fbRes.success && typeof fbRes.text === 'string' && fbRes.text.trim()) {
+                return cleanTranslationOutput(fxnNormWhitespace(fbRes.text));
+            }
+        } catch (_) {}
+        return null;
     };
 
-try {
-    const aiJson = parseAIJson(result.data, fallbackExtractLotFields);
-    return { success: true, data: _clean(aiJson), source: result.source };
-} catch (e) {
-    return { success: false, error: `AI returned invalid JSON for translation: ${e.message}` };
-
+    const result = await makeAIRequest(prompt, LOT_TRANSLATE_SYSTEM_PROMPT);
+    if (!result.success) {
+        if (typeof fallbackTranslateFn === 'function') {
+            for (const key of Object.keys(toTranslate)) {
+                const fbText = await applyFallbackForField(key);
+                if (fbText) out[key] = fbText;
+            }
+            return { success: true, data: out, source: 'fallback_translate' };
+        }
+        return result;
     }
 
-    return { 
-        success: false, 
-        error: `Не удалось прочитать перевод как JSON: ${result.data ? result.data.substring(0, 120) : 'пусто'}` 
-    };
+    try {
+        const aiJson = parseAIJson(result.data, fallbackExtractLotFields);
+        if (!aiJson || typeof aiJson !== 'object') {
+            throw new Error('Empty parsed object');
+        }
+        let usedFallback = false;
+        for (const key of Object.keys(toTranslate)) {
+            const candidateRaw = aiJson[key];
+            const cleaned = (typeof candidateRaw === 'string' && candidateRaw.trim())
+                ? cleanTranslationOutput(fxnNormWhitespace(candidateRaw))
+                : '';
+
+            if (!cleaned || !checkEnglishPreservation(toTranslate[key], cleaned)) {
+                const fbText = await applyFallbackForField(key);
+                if (fbText) {
+                    out[key] = fbText;
+                    usedFallback = true;
+                } else if (cleaned) {
+                    out[key] = cleaned;
+                } else {
+                    out[key] = toTranslate[key];
+                }
+            } else {
+                out[key] = cleaned;
+            }
+        }
+        return { success: true, data: out, source: usedFallback ? `${result.source}+fallback` : result.source };
+    } catch (e) {
+        if (typeof fallbackTranslateFn === 'function') {
+            for (const key of Object.keys(toTranslate)) {
+                const fbText = await applyFallbackForField(key);
+                if (fbText) out[key] = fbText;
+            }
+            return { success: true, data: out, source: 'fallback_translate' };
+        }
+        return { success: false, error: `AI returned invalid JSON for translation: ${e.message}` };
+    }
 }
 
 export async function fetchAIImageGeneration(prompt) {

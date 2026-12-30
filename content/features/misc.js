@@ -345,10 +345,19 @@ function initializeToolsPopup() {
                 foxenQuickLotSearch:   document.getElementById('foxenQuickLotSearch')?.checked !== false,
 
                 // Экранные частицы
-                foxenParticleEnabled: document.getElementById('foxenParticleEnabled')?.classList.contains('on') || document.getElementById('foxenParticleEnabled')?.checked || false,
-                foxenParticlePreset:  document.getElementById('foxenParticlePreset')?.value || 'snow',
-                foxenParticleCount:   Number(document.getElementById('foxenParticleCount')?.value) || 40,
-                foxenParticleSpeed:   Number(document.getElementById('foxenParticleSpeed')?.value) || 1.0
+                foxenParticleEnabled:     document.getElementById('foxenParticleEnabled')?.classList.contains('on') || document.getElementById('foxenParticleEnabled')?.checked || false,
+                foxenParticlePreset:      document.getElementById('foxenParticlePreset')?.value || 'snow',
+                foxenParticleIntensity:   document.querySelector('#foxenParticleIntensityGroup .fxn-particle-pill.active')?.dataset.intensity || 'custom',
+                foxenParticleStyle:       document.querySelector('#foxenParticleStyleGroup .fxn-particle-pill.active')?.dataset.style || 'warm',
+                foxenParticleCount:       Number(document.getElementById('foxenParticleCount')?.value) || 40,
+                foxenParticleWind:        document.getElementById('foxenParticleWind') ? Number(document.getElementById('foxenParticleWind').value) : 0.4,
+                foxenParticleSpeed:       Number(document.getElementById('foxenParticleSpeed')?.value) || 1.0,
+                foxenParticleBokeh:       document.getElementById('foxenParticleBokeh') ? Number(document.getElementById('foxenParticleBokeh').value) : 75,
+                foxenParticleScale:       document.getElementById('foxenParticleScale') ? Number(document.getElementById('foxenParticleScale').value) : 1.0,
+                foxenParticleOpacity:     document.getElementById('foxenParticleOpacity') ? Number(document.getElementById('foxenParticleOpacity').value) : 90,
+                foxenParticleParallax:    document.getElementById('foxenParticleParallax') ? (document.getElementById('foxenParticleParallax').classList.contains('on') || !!document.getElementById('foxenParticleParallax').checked) : true,
+                foxenParticleExtra:       document.getElementById('foxenParticleExtra') ? (document.getElementById('foxenParticleExtra').classList.contains('on') || !!document.getElementById('foxenParticleExtra').checked) : true,
+                foxenParticleInteractive: document.getElementById('foxenParticleInteractive') ? (document.getElementById('foxenParticleInteractive').classList.contains('on') || !!document.getElementById('foxenParticleInteractive').checked) : true
             };
 
             // Extended autoresponder settings
@@ -545,6 +554,89 @@ function initializeToolsPopup() {
         await (typeof browser !== 'undefined' ? browser : chrome).storage.local.set({ foxenSelectedBumpCategories: selectedIds });
         if (modalOverlay) modalOverlay.style.display = 'none';
         showNotification('Список категорий для поднятия сохранен!', false);
+    });
+
+    // --- Исключения авто-поднятия (только категории) ---
+    const excludeBtn = document.getElementById('configureExcludedBumpBtn');
+    const excludeOverlay = document.getElementById('autobump-exclude-modal-overlay');
+    const escAttr = (s) => String(s || '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    const updateExcludedCountBadge = (cats) => {
+        const badge = document.getElementById('fxnBumpExcludedCount');
+        if (!badge) return;
+        const c = Array.isArray(cats) ? cats.length : 0;
+        badge.textContent = c ? `(исключено: ${c})` : '';
+    };
+
+    if (excludeBtn && excludeOverlay) {
+        excludeBtn.addEventListener('click', async () => {
+            excludeOverlay.style.display = 'flex';
+            const listContainer = document.getElementById('autobump-exclude-list');
+            if (listContainer) listContainer.innerHTML = '<div class="fp-import-loader"></div>';
+
+            try {
+                const extApi = typeof browser !== 'undefined' ? browser : chrome;
+                const response = await extApi.runtime.sendMessage({ action: 'getUserCategories' });
+                if (!response?.success) throw new Error(response?.error || 'Ошибка загрузки');
+                const categories = Array.isArray(response.data) ? response.data : [];
+                const stored = await extApi.storage.local.get(['foxenExcludedBumpCategories']);
+                const exclCats = new Set((stored.foxenExcludedBumpCategories || []).map(String));
+
+                if (!listContainer) return;
+                if (!categories.length) {
+                    listContainer.innerHTML = '<div class="fp-import-empty">Не найдено категорий на вашем профиле.</div>';
+                    return;
+                }
+
+                listContainer.innerHTML = categories.map(cat => {
+                    const catId = String(cat.id || '');
+                    const catName = cat.name || catId;
+                    const lotCount = Array.isArray(cat.lots) ? cat.lots.length : 0;
+                    return `
+                        <label class="autobump-category-item" data-cat-name="${escAttr(catName.toLowerCase())}">
+                            <input type="checkbox" data-id="${escAttr(catId)}" ${exclCats.has(catId) ? 'checked' : ''}>
+                            <span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escAttr(catName)}</span>
+                            <span style="font-size:11px;color:var(--fxn-text-desc);flex-shrink:0;">(${lotCount} лотов)</span>
+                        </label>
+                    `;
+                }).join('');
+            } catch (error) {
+                if (listContainer) listContainer.innerHTML = `<div class="fp-import-empty">Ошибка загрузки: ${escAttr(error.message)}</div>`;
+            }
+        });
+
+        excludeOverlay.querySelector('.foxen-modal-close')?.addEventListener('click', () => {
+            excludeOverlay.style.display = 'none';
+        });
+        excludeOverlay.addEventListener('click', (e) => {
+            if (e.target === excludeOverlay) excludeOverlay.style.display = 'none';
+        });
+    }
+
+    document.getElementById('autobump-exclude-clear')?.addEventListener('click', () => {
+        document.querySelectorAll('#autobump-exclude-list input[type="checkbox"]').forEach(cb => {
+            cb.checked = false;
+        });
+    });
+
+    document.getElementById('autobump-exclude-search')?.addEventListener('input', (e) => {
+        const query = e.target.value.trim().toLowerCase();
+        document.querySelectorAll('#autobump-exclude-list .autobump-category-item').forEach(item => {
+            const name = item.dataset.catName || item.querySelector('span')?.textContent.toLowerCase() || '';
+            item.style.display = (!query || name.includes(query)) ? 'flex' : 'none';
+        });
+    });
+
+    document.getElementById('autobump-exclude-save')?.addEventListener('click', async () => {
+        const excludedCats = Array.from(document.querySelectorAll('#autobump-exclude-list input[type="checkbox"]:checked'))
+            .map(cb => cb.dataset.id)
+            .filter(Boolean);
+        await (typeof browser !== 'undefined' ? browser : chrome).storage.local.set({
+            foxenExcludedBumpCategories: excludedCats,
+            foxenExcludedBumpLots: []
+        });
+        updateExcludedCountBadge(excludedCats);
+        if (excludeOverlay) excludeOverlay.style.display = 'none';
+        showNotification(excludedCats.length ? `Исключено категорий: ${excludedCats.length}` : 'Список исключений очищен', false);
     });
     
     if (typeof renderCustomTemplatesList === 'function') renderCustomTemplatesList();
@@ -1142,15 +1234,16 @@ function initFoxenChatCustomStyles() {
     const extApi = (typeof browser !== 'undefined' && browser?.storage) ? browser : (typeof chrome !== 'undefined' ? chrome : null);
     if (extApi && extApi.storage?.local) {
         try {
-            extApi.storage.local.get('foxen_chat_custom_style', (res) => {
-                if (extApi.runtime?.lastError) return;
-                if (res && res.foxen_chat_custom_style) {
-                    applyFoxenChatCustomStyles(res.foxen_chat_custom_style);
-                } else if (localData) {
-                    // Seed storage.local with existing local data so settings never get erased
-                    try { extApi.storage.local.set({ foxen_chat_custom_style: localData }); } catch (_) {}
-                }
-            });
+            Promise.resolve(extApi.storage.local.get('foxen_chat_custom_style'))
+                .then((res) => {
+                    if (res && res.foxen_chat_custom_style) {
+                        applyFoxenChatCustomStyles(res.foxen_chat_custom_style);
+                    } else if (localData) {
+                        // Seed storage.local with existing local data so settings never get erased
+                        try { Promise.resolve(extApi.storage.local.set({ foxen_chat_custom_style: localData })).catch(() => {}); } catch (_) {}
+                    }
+                })
+                .catch(() => {});
         } catch (_) {}
 
         try {

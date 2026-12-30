@@ -98,24 +98,41 @@ function applyButtonStyles(settings) {
     document.documentElement.style.setProperty('--fxn-accent', color);
     document.documentElement.style.setProperty('--fxn-btn-color', color);
 
+    const isLightPage = document.documentElement?.classList?.contains('fxn-theme-light')
+        || document.documentElement?.classList?.contains('fxn-custom-theme-off');
+    let btnFg = color;
+    if (!isLightPage && typeof window.__fxnComputeAccentTokens === 'function') {
+        try {
+            const tokens = window.__fxnComputeAccentTokens(color);
+            if (tokens && tokens.luminance < 0.06) btnFg = tokens.fgDark;
+        } catch (_) {}
+    } else if (!isLightPage && /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(color)) {
+        let h = color.slice(1);
+        if (h.length === 3) h = h[0]+h[0]+h[1]+h[1]+h[2]+h[2];
+        const r = parseInt(h.slice(0,2),16)/255, g = parseInt(h.slice(2,4),16)/255, b = parseInt(h.slice(4,6),16)/255;
+        const lin = c => c <= 0.04045 ? c/12.92 : Math.pow((c+0.055)/1.055, 2.4);
+        const lum = 0.2126*lin(r) + 0.7152*lin(g) + 0.0722*lin(b);
+        if (lum < 0.06) btnFg = '#e4e4e7';
+    }
+
     styleTag.textContent = `
         #foxenButton,
         .navbar-default .navbar-nav>li>a#foxenButton {
-            --fxn-btn-color: ${color} !important;
-            color: ${color} !important;
+            --fxn-btn-color: ${btnFg} !important;
+            color: ${btnFg} !important;
             font-family: 'Jim Nightshade', cursive !important;
             font-size: 21px !important;
             letter-spacing: 2px !important;
             opacity: ${(settings.opacity || 100) / 100} !important;
         }
         #foxenButton::before {
-            background: ${color} !important;
+            background: ${btnFg} !important;
         }
     `;
 
     const headerBtn = document.getElementById('foxenButton');
     if (headerBtn) {
-        headerBtn.style.setProperty('color', color, 'important');
+        headerBtn.style.setProperty('color', btnFg, 'important');
     }
 
     // Update styler UI if it exists

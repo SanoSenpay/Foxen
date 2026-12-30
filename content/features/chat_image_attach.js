@@ -916,6 +916,7 @@
 
         nativeAttach.parentNode.insertBefore(ourBtn, nativeAttach);
         nativeAttach.classList.add('fxn-native-attach-hidden');
+        nativeAttach.hidden = true;
     }
 
     function syncNativeVisibility() {
@@ -924,6 +925,7 @@
         if (!native) return;
         const ourHidden = our ? getComputedStyle(our).display === 'none' : true;
         native.classList.toggle('fxn-native-attach-hidden', !ourHidden);
+        native.hidden = !ourHidden;
     }
 
     function init() { installButton(); syncNativeVisibility(); installPasteAndDrop(); }

@@ -32,21 +32,18 @@ function createAIGeneratorUI() {
 function createModal() {
     const modal = createElement('div', { class: 'foxen-ai-gen-modal', id: 'foxen-ai-gen-modal' });
     modal.innerHTML = `
-        <div class="foxen-ai-gen-modal-content">
+        <div class="foxen-ai-gen-modal-content" role="dialog" aria-modal="true" aria-labelledby="foxen-ai-modal-title">
             <div class="foxen-ai-gen-modal-header">
                 <div class="foxen-ai-header-title">
                     <div class="foxen-ai-header-icon-box">
                         <span class="material-symbols-rounded">auto_awesome</span>
                     </div>
-                    <div>
-                        <h3>ИИ-генератор лотов</h3>
-                        <span class="foxen-ai-model-tag">
-                            <span class="material-symbols-rounded">neurology</span>
-                            Llama 3.3 70B Edge
-                        </span>
+                    <div class="foxen-ai-header-text">
+                        <h3 id="foxen-ai-modal-title">ИИ-генератор лотов</h3>
+                        <span class="foxen-ai-model-tag">Llama 3.3 70B</span>
                     </div>
                 </div>
-                <button class="close-btn" title="Закрыть (Esc)">
+                <button type="button" class="close-btn" title="Закрыть (Esc)" aria-label="Закрыть">
                     <span class="material-symbols-rounded">close</span>
                 </button>
             </div>
@@ -54,7 +51,7 @@ function createModal() {
             <div class="foxen-ai-gen-modal-body">
                 <!-- Быстрые пресеты категорий -->
                 <div class="foxen-ai-presets-bar">
-                    <span class="preset-label">Пресеты:</span>
+                    <span class="preset-label">Пресеты</span>
                     <div class="preset-chips-scroll">
                         <button type="button" class="preset-chip" data-title="Игровой аккаунт" data-desc="Полный доступ, родная почта без привязок, гарантия, моментальная выдача">
                             <span class="material-symbols-rounded">person</span> Аккаунт
@@ -76,11 +73,11 @@ function createModal() {
                     <div class="field-label-row">
                         <label for="ai-prompt-title">
                             <span class="material-symbols-rounded">edit</span>
-                            Что продаём? (Идея / Товар)
+                            Что продаём (идея / товар)
                         </label>
                         <span class="field-req">Обязательно</span>
                     </div>
-                    <input type="text" id="ai-prompt-title" placeholder="Например: Пак эмодзи 1000+ штук или Аккаунт 50 LVL">
+                    <input type="text" id="ai-prompt-title" placeholder="Пак эмодзи 1000+ штук или аккаунт 50 LVL">
                 </div>
                 
                 <!-- Поле описания -->
@@ -92,7 +89,7 @@ function createModal() {
                         </label>
                         <span class="field-req">Обязательно</span>
                     </div>
-                    <textarea id="ai-prompt-desc" rows="3" placeholder="Например: Мемы, реакции, анимированные, автовыдача, помощь в установке"></textarea>
+                    <textarea id="ai-prompt-desc" rows="3" placeholder="Мемы, реакции, анимированные, автовыдача, помощь в установке"></textarea>
                 </div>
 
                 <!-- Выбор ID пресета из каталога -->
@@ -100,20 +97,23 @@ function createModal() {
                     <div class="field-label-row">
                         <label for="ai-preset-id">
                             <span class="material-symbols-rounded">style</span>
-                            ID пресета стиля (необязательно)
+                            ID пресета стиля
                         </label>
-                        <a href="https://web.foxen.site/catalog.html" target="_blank" style="font-size: 11.5px; color: #60a5fa; text-decoration: none; display: inline-flex; align-items: center; gap: 2px;">
-                            Каталог пресетов <span class="material-symbols-rounded" style="font-size: 13px;">open_in_new</span>
+                        <a href="https://foxen.cc/catalog.html" target="_blank" rel="noopener" class="foxen-ai-catalog-link">
+                            Каталог пресетов
+                            <span class="material-symbols-rounded">open_in_new</span>
                         </a>
                     </div>
-                    <input type="text" id="ai-preset-id" placeholder="Например: 101, 102 или выберите из каталога">
+                    <input type="text" id="ai-preset-id" placeholder="Необязательно: например, 101 или 102">
                 </div>
 
                 <!-- Настройки / Тогглы -->
                 <div class="foxen-ai-options-card">
                     <label class="foxen-switch-row">
                         <div class="switch-info">
-                            <span class="material-symbols-rounded switch-icon">mark_email_read</span>
+                            <span class="switch-icon-box">
+                                <span class="material-symbols-rounded switch-icon">mark_email_read</span>
+                            </span>
                             <div>
                                 <span class="switch-title">Сообщение покупателю</span>
                                 <span class="switch-desc">Текст автовыдачи с инструкцией после оплаты</span>
@@ -125,7 +125,9 @@ function createModal() {
 
                     <label class="foxen-switch-row">
                         <div class="switch-info">
-                            <span class="material-symbols-rounded switch-icon">translate</span>
+                            <span class="switch-icon-box">
+                                <span class="material-symbols-rounded switch-icon">translate</span>
+                            </span>
                             <div>
                                 <span class="switch-title">Авто-перевод на английский</span>
                                 <span class="switch-desc">Заполнить также английские вкладки лота</span>
@@ -137,7 +139,7 @@ function createModal() {
                 </div>
 
                 <!-- Встроенный интерактивный блок статусов и логов -->
-                <div id="foxen-ai-status-panel" class="foxen-ai-status-panel" style="display: none;">
+                <div id="foxen-ai-status-panel" class="foxen-ai-status-panel" style="display: none;" role="status" aria-live="polite">
                     <div class="foxen-ai-status-header">
                         <span id="foxen-ai-status-icon" class="status-icon"></span>
                         <span id="foxen-ai-status-text" class="status-text">Готов к работе</span>
@@ -148,10 +150,10 @@ function createModal() {
 
             <div class="foxen-ai-gen-modal-footer">
                 <button type="button" class="foxen-btn-secondary close-btn-action">Отмена</button>
-                <button id="ai-gen-submit-btn" class="foxen-btn-primary">
+                <button type="button" id="ai-gen-submit-btn" class="foxen-btn-primary">
                     <span class="material-symbols-rounded btn-icon">auto_awesome</span>
                     <span class="btn-text">Сгенерировать лот</span>
-                    <span class="btn-spinner"></span>
+                    <span class="btn-spinner" aria-hidden="true"></span>
                 </button>
             </div>
         </div>
@@ -159,37 +161,56 @@ function createModal() {
     return modal;
 }
 
+function openAIGeneratorModal(modal) {
+    const target = modal || document.getElementById('foxen-ai-gen-modal');
+    if (!target) return;
+    target.classList.add('active');
+    document.body.classList.add('fxn-ai-modal-open');
+    const statusPanel = target.querySelector('#foxen-ai-status-panel');
+    if (statusPanel) statusPanel.style.display = 'none';
+    target.querySelector('#ai-prompt-title')?.focus();
+}
+
+function closeAIGeneratorModal(modal) {
+    const target = modal || document.getElementById('foxen-ai-gen-modal');
+    if (target) target.classList.remove('active');
+    document.body.classList.remove('fxn-ai-modal-open');
+}
+
 function setupAIGeneratorEventListeners(button, modal) {
-    button.addEventListener('click', () => {
-        modal.classList.add('active');
-        const statusPanel = modal.querySelector('#foxen-ai-status-panel');
-        if (statusPanel) statusPanel.style.display = 'none';
-        modal.querySelector('#ai-prompt-title').focus();
-    });
+    button.addEventListener('click', () => openAIGeneratorModal(modal));
 
     modal.addEventListener('click', (e) => {
-        if (e.target === modal) modal.classList.remove('active');
+        if (e.target === modal) closeAIGeneratorModal(modal);
     });
 
     modal.querySelectorAll('.close-btn, .close-btn-action').forEach(btn => {
-        btn.addEventListener('click', () => modal.classList.remove('active'));
+        btn.addEventListener('click', () => closeAIGeneratorModal(modal));
     });
 
     // Esc key close
     document.addEventListener('keydown', (e) => {
         if (e.key === 'Escape' && modal.classList.contains('active')) {
-            modal.classList.remove('active');
+            closeAIGeneratorModal(modal);
         }
     });
 
     // Обработчик чипов пресетов
-    modal.querySelectorAll('.preset-chip').forEach(chip => {
+    const titleInput = modal.querySelector('#ai-prompt-title');
+    const descInput = modal.querySelector('#ai-prompt-desc');
+    const chips = modal.querySelectorAll('.preset-chip');
+    chips.forEach(chip => {
         chip.addEventListener('click', () => {
-            const titleInput = modal.querySelector('#ai-prompt-title');
-            const descInput = modal.querySelector('#ai-prompt-desc');
-            titleInput.value = chip.dataset.title || '';
-            descInput.value = chip.dataset.desc || '';
-            titleInput.focus();
+            chips.forEach(c => c.classList.toggle('is-selected', c === chip));
+            if (titleInput) titleInput.value = chip.dataset.title || '';
+            if (descInput) descInput.value = chip.dataset.desc || '';
+            titleInput?.focus();
+        });
+    });
+
+    [titleInput, descInput].forEach(inp => {
+        inp?.addEventListener('input', () => {
+            chips.forEach(c => c.classList.remove('is-selected'));
         });
     });
 
@@ -317,19 +338,23 @@ async function handleAIGeneration() {
             }
         }
 
-        setModalStatus('success', 'Лот успешно сформирован!', `
+        setModalStatus('success', 'Лот успешно сформирован', `
             <div class="result-preview">
                 <span class="preview-label">Заголовок:</span>
                 <span class="preview-text">${ruTitle}</span>
             </div>
             ${translationNote}
             <div class="result-actions">
-                <button type="button" class="foxen-btn-apply" onclick="document.getElementById('foxen-ai-gen-modal').classList.remove('active')">
+                <button type="button" class="foxen-btn-apply" id="ai-gen-apply-close-btn">
                     <span class="material-symbols-rounded">check</span>
                     Применить и закрыть
                 </button>
             </div>
         `);
+
+        document.getElementById('ai-gen-apply-close-btn')?.addEventListener('click', () => {
+            closeAIGeneratorModal();
+        });
 
     } catch (error) {
         console.error("AI Lot Generation Error:", error);
@@ -337,22 +362,25 @@ async function handleAIGeneration() {
         const isRateLimit = errMsg.includes('429') || errMsg.includes('Лимит') || errMsg.includes('квот') || errMsg.includes('Rate Limit');
 
         setModalStatus('error', isRateLimit ? 'Лимит общего сервера ИИ' : 'Ошибка генерации', `
-            <div class="error-msg" style="text-align: left; font-size: 13px; line-height: 1.5; padding: 10px 14px; background: rgba(239, 68, 68, 0.1); border: 1px solid rgba(239, 68, 68, 0.25); border-radius: 8px; margin-bottom: 12px; color: #f87171;">
-                ${errMsg}
-            </div>
-            <div style="display: flex; gap: 8px; justify-content: center; flex-wrap: wrap;">
-                <button type="button" class="foxen-btn-retry" onclick="document.getElementById('ai-gen-submit-btn').click()">
+            <div class="error-msg">${errMsg}</div>
+            <div class="foxen-ai-error-actions">
+                <button type="button" class="foxen-btn-retry" id="ai-gen-retry-btn">
                     <span class="material-symbols-rounded">refresh</span>
                     Повторить попытку
                 </button>
-                <button type="button" id="ai-gen-open-key-settings" style="display: inline-flex; align-items: center; gap: 6px; background: var(--fxn-accent, #c026d3); color: #ffffff; border: none; border-radius: 8px; padding: 8px 14px; font-size: 13px; font-weight: 600; cursor: pointer;">
-                    <span class="material-symbols-rounded" style="font-size: 18px;">key</span>
+                <button type="button" class="foxen-btn-key-settings" id="ai-gen-open-key-settings">
+                    <span class="material-symbols-rounded">key</span>
                     Указать свой ключ ИИ
                 </button>
             </div>
         `);
 
+        document.getElementById('ai-gen-retry-btn')?.addEventListener('click', () => {
+            document.getElementById('ai-gen-submit-btn')?.click();
+        });
+
         document.getElementById('ai-gen-open-key-settings')?.addEventListener('click', () => {
+            closeAIGeneratorModal();
             const popup = document.querySelector('.foxen-popup') || document.getElementById('foxen-tools-popup');
             if (popup) {
                 popup.classList.add('active');
@@ -424,10 +452,22 @@ function addTranslateButton() {
             const result = await (typeof browser !== 'undefined' ? browser : chrome).runtime.sendMessage({ action: 'translateLotText', data: data });
 
             if (result && result.success) {
-                const setVal = (sel, v) => { const el = document.querySelector(sel); if (el) el.value = v || ''; };
-                setVal('input[name="fields[summary][en]"]',     result.data.title);
-                setVal('textarea[name="fields[desc][en]"]',     result.data.description);
-                setVal('textarea[name="fields[payment_msg][en]"]', result.data.buyerMessage);
+                const setVal = (sel, v) => {
+                    const el = document.querySelector(sel);
+                    if (!el) return;
+                    el.value = v || '';
+                    el.dispatchEvent(new Event('input', { bubbles: true }));
+                    el.dispatchEvent(new Event('change', { bubbles: true }));
+                };
+                if (data.title || result.data.title) {
+                    setVal('input[name="fields[summary][en]"]', result.data.title);
+                }
+                if (data.description || result.data.description) {
+                    setVal('textarea[name="fields[desc][en]"]', result.data.description);
+                }
+                if (data.buyerMessage || result.data.buyerMessage) {
+                    setVal('textarea[name="fields[payment_msg][en]"]', result.data.buyerMessage);
+                }
                 showNotification('Текст успешно переведен!', false);
             } else {
                 throw new Error(result.error || 'Неизвестная ошибка перевода.');

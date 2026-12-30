@@ -1231,5 +1231,8 @@ document.getElementById('fp-ticket-detail-back')?.addEventListener('click', (e) 
         document.getElementById('fp-ticket-attach-input').value = '';
     });
 
-    _loadTickets();
+    const ticketsPanel = document.getElementById('tickets');
+    if (ticketsPanel && ticketsPanel.classList.contains('active')) {
+        _loadTickets();
+    }
 }

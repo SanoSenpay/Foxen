@@ -167,10 +167,20 @@ async function autoSaveDeliveryLot(lotId, container) {
     await (typeof browser !== 'undefined' ? browser : chrome).storage.local.set({ foxenAutoDeliveryLots });
 }
 
+let _cachedAdLots = null;
+let _stockCounterTimer = null;
+
+async function getCachedAdLots() {
+    if (_cachedAdLots !== null) return _cachedAdLots;
+    const { foxenAutoDeliveryLots = {} } = await (typeof browser !== 'undefined' ? browser : chrome).storage.local.get('foxenAutoDeliveryLots');
+    _cachedAdLots = foxenAutoDeliveryLots || {};
+    return _cachedAdLots;
+}
+
 async function initStockCounterDisplay() {
     if (!window.location.pathname.match(/\/users\/\d+\/?/)) return;
 
-    const { foxenAutoDeliveryLots = {} } = await (typeof browser !== 'undefined' ? browser : chrome).storage.local.get('foxenAutoDeliveryLots');
+    const foxenAutoDeliveryLots = await getCachedAdLots();
     if (!Object.keys(foxenAutoDeliveryLots).length) return;
 
     document.querySelectorAll('a.tc-item:not(.fp-stock-init)').forEach(row => {
@@ -199,11 +209,33 @@ async function initStockCounterDisplay() {
     });
 }
 
-if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', initStockCounterDisplay);
-} else {
-    initStockCounterDisplay();
+function scheduleStockCounterDisplay() {
+    if (_stockCounterTimer) return;
+    _stockCounterTimer = setTimeout(() => {
+        _stockCounterTimer = null;
+        initStockCounterDisplay();
+    }, 300);
 }
 
-new MutationObserver(() => initStockCounterDisplay())
-    .observe(document.body, { childList: true, subtree: true });
+try {
+    const _adExtApi = typeof browser !== 'undefined' ? browser : chrome;
+    _adExtApi?.storage?.onChanged?.addListener((changes, area) => {
+        if (area === 'local' && changes.foxenAutoDeliveryLots) {
+            _cachedAdLots = changes.foxenAutoDeliveryLots.newValue || {};
+            scheduleStockCounterDisplay();
+        }
+    });
+} catch (_) {}
+
+function bootStockCounterDisplay() {
+    if (!window.location.pathname.match(/\/users\/\d+\/?/)) return;
+    initStockCounterDisplay();
+    new MutationObserver(scheduleStockCounterDisplay)
+        .observe(document.getElementById('content') || document.body, { childList: true, subtree: true });
+}
+
+if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', bootStockCounterDisplay);
+} else {
+    bootStockCounterDisplay();
+}

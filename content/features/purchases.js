@@ -33,7 +33,7 @@
         title: 'Статистика покупок',
         totalMoneyLabel: 'Всего потрачено',
         uniquePartyLabel: 'Уникальных продавцов',
-        topPartyLabel: '🏆 Любимый продавец:',
+        topPartyLabel: 'Любимый продавец:',
         topTableLabel: 'Топ продавцов',
         countLabel: 'Покупок',
         moneyByDayLabel: 'Траты по дням, ₽',
@@ -41,7 +41,8 @@
         partyLabel: 'Продавец',
         refundLabel: 'Возвраты',
         totalOrdersLabel: 'Всего покупок',
-        topDealLabel: '💎 Самая дорогая покупка:',
+        topDealLabel: 'Самая дорогая покупка:',
+        dynamicsTitle: 'Динамика покупок',
         chartHeading: 'Покупки',
         loadingTitle: 'Загружаем покупки…'
     };

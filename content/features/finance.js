@@ -40,7 +40,23 @@
         const v = Math.abs(Math.round(n)).toLocaleString('ru-RU');
         return (neg ? '−' : '') + v;
     }
-    function money(n, cur) { return `${fmt(n)} ${SYM[cur] || cur || ''}`.trim(); }
+    function _finCur() { return (typeof window !== 'undefined' && window.FoxenCurrency) ? window.FoxenCurrency : null; }
+    function _finDisplayCur() { const c = _finCur(); return c ? c.getDisplayCurrency() : 'ORIG'; }
+    function _finChartCur() { const d = _finDisplayCur(); return d !== 'ORIG' ? d : 'RUB'; }
+    function _finConvert(amount, fromCur, toCur) {
+        const c = _finCur();
+        if (c) return c.convert(amount, fromCur, toCur);
+        const toRub = { RUB: 1, USD: 85, EUR: 92 };
+        const f = normCur(fromCur), t = normCur(toCur);
+        if (f === t) return Number(amount) || 0;
+        return ((Number(amount) || 0) * (toRub[f] || 1)) / (toRub[t] || 1);
+    }
+
+    function money(n, cur) {
+        const c = _finCur();
+        if (c) return c.format(n, cur || 'RUB', { compact: true });
+        return `${fmt(n)} ${SYM[cur] || cur || ''}`.trim();
+    }
 
     let _txns = [];
     let _period = 'all';
@@ -84,7 +100,7 @@
         const byType = {}; // type -> { in:{}, out:{}, count }
         const byMonth = {}; // 'YYYY-MM' -> { in:rub, out:rub }
         const byDay = {};   // 'YYYY-MM-DD' -> { in:rub, out:rub }
-        const rates = { RUB: 1, USD: 90, EUR: 98 }; // нормализация к ₽ для графика
+        const chartCur = _finChartCur();
         for (const t of list) {
             const cur = normCur(t.currency);
             let val = 0;
@@ -120,7 +136,7 @@
             const d = new Date(t.date);
             const mk = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
             const dk = `${mk}-${String(d.getDate()).padStart(2, '0')}`;
-            const rub = val * (rates[cur] || 1);
+            const rub = _finConvert(val, cur, chartCur);
             if (!byMonth[mk]) byMonth[mk] = { in: 0, out: 0 };
             if (!byDay[dk]) byDay[dk] = { in: 0, out: 0 };
             if (isPositive) { byMonth[mk].in += rub; byDay[dk].in += rub; }
@@ -130,21 +146,31 @@
     }
 
     function sumLine(obj) {
+        const displayCur = _finDisplayCur();
+        const curApi = _finCur();
+        if (displayCur !== 'ORIG' && curApi) {
+            const total = curApi.sumToCurrency(obj, displayCur);
+            return curApi.format(total, displayCur, { compact: true });
+        }
         const parts = Object.entries(obj).filter(([c, v]) => v > 0)
             .map(([c, v]) => money(v, normCur(c)));
         return parts.length ? parts.join(' · ') : '0 ₽';
     }
-    function netLine(inObj, outObj) {
-        const curs = new Set([...Object.keys(inObj), ...Object.keys(outObj)].map(normCur));
-        const parts = [];
-        for (const c of curs) {
-            const net = (inObj[c] || 0) - (outObj[c] || 0);
-            if (Math.abs(net) > 0.005) parts.push(money(net, c));
-        }
-        return parts.length ? parts.join(' · ') : '0 ₽';
+    function sumOrigTitle(obj) {
+        const curApi = _finCur();
+        const displayCur = _finDisplayCur();
+        if (displayCur === 'ORIG' || !curApi || !curApi.hasForeignCurrency(obj, displayCur)) return '';
+        const orig = curApi.formatBreakdown(obj);
+        return orig ? `Оригинал: ${orig}` : '';
     }
     function netLine(inObj, outObj) {
-        const curs = new Set([...Object.keys(inObj), ...Object.keys(outObj)]);
+        const displayCur = _finDisplayCur();
+        const curApi = _finCur();
+        if (displayCur !== 'ORIG' && curApi) {
+            const net = curApi.sumToCurrency(inObj, displayCur) - curApi.sumToCurrency(outObj, displayCur);
+            return curApi.format(net, displayCur, { compact: true });
+        }
+        const curs = new Set([...Object.keys(inObj), ...Object.keys(outObj)].map(normCur));
         const parts = [];
         for (const c of curs) {
             if (c === 'UNKNOWN') continue;
@@ -152,6 +178,21 @@
             if (Math.abs(net) > 0.005) parts.push(money(net, c));
         }
         return parts.length ? parts.join(' · ') : '0 ₽';
+    }
+    function netOrigTitle(inObj, outObj) {
+        const displayCur = _finDisplayCur();
+        const curApi = _finCur();
+        if (displayCur === 'ORIG' || !curApi) return '';
+        const merged = {};
+        const curs = new Set([...Object.keys(inObj), ...Object.keys(outObj)].map(normCur));
+        for (const c of curs) {
+            if (c === 'UNKNOWN') continue;
+            const net = (inObj[c] || 0) - (outObj[c] || 0);
+            if (Math.abs(net) > 0.005) merged[c] = net;
+        }
+        if (!curApi.hasForeignCurrency(merged, displayCur)) return '';
+        const orig = curApi.formatBreakdown(merged);
+        return orig ? `Оригинал: ${orig}` : '';
     }
 
     function ensureStyles() {
@@ -210,8 +251,8 @@
         @keyframes fxnFinSpin{to{transform:rotate(360deg)}}
         /* модалка списка операций */
         .fxn-fin-ov{position:fixed;inset:0;z-index:2147483600;display:flex;align-items:center;justify-content:center;
-            background:var(--fxn-scrim-bg, rgba(8,9,14,0.65));backdrop-filter:blur(var(--fxn-scrim-blur, 10px));
-            -webkit-backdrop-filter:blur(var(--fxn-scrim-blur, 10px));}
+            background:var(--fxn-scrim-bg, rgba(8,9,14,0.65));backdrop-filter:none;
+            -webkit-backdrop-filter:none;}
         .fxn-fin-modal{width:min(640px,94vw);max-height:86vh;display:flex;flex-direction:column;
             background:var(--fxn-content-color,#141414);color:var(--fxn-text-main,#f4f4f3);border:1px solid var(--fxn-divider-color,rgba(255,255,255,0.08));
             border-radius:20px;box-shadow:var(--fxn-shadow, 0 24px 60px rgba(0,0,0,0.65));overflow:hidden;font-family:var(--fxn-font-sans);}
@@ -248,12 +289,21 @@
         const d = t.date ? new Date(t.date) : null;
         const ds = d ? d.toLocaleDateString('ru-RU') + ' ' + d.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' }) : '';
         const statusTxt = t.status === 'cancel' ? 'Отменено' : (t.status === 'waiting' ? 'Ожидание' : 'Завершено');
+        const displayCur = _finDisplayCur();
+        const curApi = _finCur();
+        const origVal = money(Math.abs(t.signed), cur);
+        let displayVal = origVal;
+        let valTitle = '';
+        if (displayCur !== 'ORIG' && curApi && cur !== 'UNKNOWN' && curApi.normalize(cur) !== displayCur) {
+            displayVal = curApi.format(curApi.convert(Math.abs(t.signed), cur, displayCur), displayCur, { compact: true });
+            valTitle = ` title="Оригинал: ${esc(sign + origVal)}"`;
+        }
         return `<div class="fxn-fin-row">
             <div style="min-width:0;">
                 <div class="fxn-fin-rtitle">${esc(t.title || TYPE_LABELS[t.type] || 'Операция')}</div>
                 <div class="fxn-fin-rmeta">${esc(TYPE_LABELS[t.type] || t.type)} · ${esc(statusTxt)} · ${esc(ds)}</div>
             </div>
-            <div class="fxn-fin-rval ${valCls}">${sign}${money(Math.abs(t.signed), cur)}</div>
+            <div class="fxn-fin-rval ${valCls}"${valTitle}>${sign}${displayVal}</div>
         </div>`;
     }
 
@@ -349,7 +399,10 @@
         xL = xlParts.map(p => `<text x="${p.x}" y="${H - 8}" text-anchor="${p.anchor}" font-size="9" fill="var(--fxn-text-muted,#8a8a94)">${esc(p.label)}</text>`).join('');
         // линия нуля + пара ориентиров
         grid += `<line x1="${PAD.l}" y1="${zeroY}" x2="${W - PAD.r}" y2="${zeroY}" stroke="var(--fxn-border,#ddd)" stroke-width="1"/>`;
-        const topLbl = maxV >= 1000 ? Math.round(maxV / 1000) + 'к' : Math.round(maxV);
+        const chartCur = _finChartCur();
+        const chartApi = _finCur();
+        const chartSym = (chartApi ? chartApi.getSymbol(chartCur) : '₽') || chartCur;
+        const topLbl = chartApi ? chartApi.formatShortAxis(maxV, chartCur).replace(/\s+\S+$/, '') : (maxV >= 1000 ? Math.round(maxV / 1000) + 'к' : Math.round(maxV));
         grid += `<text x="${PAD.l - 6}" y="${PAD.t + 4}" text-anchor="end" font-size="9" fill="var(--fxn-text-muted,#8a8a94)">${topLbl}</text>`;
         grid += `<text x="${PAD.l - 6}" y="${zeroY + 3}" text-anchor="end" font-size="9" fill="var(--fxn-text-muted,#8a8a94)">0</text>`;
         grid += `<text x="${PAD.l - 6}" y="${PAD.t + ch + 2}" text-anchor="end" font-size="9" fill="var(--fxn-text-muted,#8a8a94)">${topLbl}</text>`;
@@ -357,7 +410,7 @@
             <h3>${esc(title)}</h3>
             <svg class="fxn-fin-svg" viewBox="0 0 ${W} ${H}" width="100%" style="display:block;overflow:visible;">${grid}${bars}${xL}</svg>
             <div style="margin-top:6px;font-size:10.5px;color:var(--fxn-text-muted,#8a8a94);">
-                <span style="color:#22c55e;">▮</span> приход &nbsp; <span style="color:#ef4444;">▮</span> расход &nbsp;(нормализовано к ₽)</div>
+                <span style="color:#22c55e;">▮</span> приход &nbsp; <span style="color:#ef4444;">▮</span> расход &nbsp;(нормализовано к ${esc(chartSym)})</div>
         </div>`;
     }
 
@@ -424,25 +477,28 @@
         const typeRows = Object.keys(TYPE_LABELS).filter(t => agg.byType[t]).map(t => {
             const b = agg.byType[t];
             const net = netLine(b.in, b.out);
+            const tOrig = netOrigTitle(b.in, b.out);
             return `<div class="fxn-fin-trow" data-fin-type="${t}">
                 <span class="fxn-fin-tname">${esc(TYPE_LABELS[t])}<span class="fxn-fin-tcount">${b.count}</span></span>
-                <span class="fxn-fin-tval">${esc(net)}</span>
+                <span class="fxn-fin-tval"${tOrig ? ` title="${esc(tOrig)}"` : ''}>${esc(net)}</span>
             </div>`;
         }).join('') || '<div class="fxn-fin-empty">Нет операций за период.</div>';
 
         // График потока: для коротких периодов — по дням, иначе — по месяцам
         const useDaily = (_period === 'today' || _period === '7d' || _period === '30d');
+        const chartCur = _finChartCur();
+        const chartSym = (_finCur() ? _finCur().getSymbol(chartCur) : '₽') || chartCur;
         let flowChart;
         if (useDaily) {
             const dk = Object.keys(agg.byDay).sort().slice(-31);
             flowChart = barChart('Поток по дням (приход / расход)', dk,
                 k => agg.byDay[k].in, k => agg.byDay[k].out,
-                (k, i, o) => `${k}: +${fmt(i)} ₽ / −${fmt(o)} ₽`);
+                (k, i, o) => `${k}: +${fmt(i)} ${chartSym} / −${fmt(o)} ${chartSym}`);
         } else {
             const mk = Object.keys(agg.byMonth).sort().slice(-12);
             flowChart = barChart('Поток по месяцам (приход / расход)', mk,
                 k => agg.byMonth[k].in, k => agg.byMonth[k].out,
-                (k, i, o) => `${k}: +${fmt(i)} ₽ / −${fmt(o)} ₽`);
+                (k, i, o) => `${k}: +${fmt(i)} ${chartSym} / −${fmt(o)} ${chartSym}`);
         }
 
         // Донат по типам операций (по количеству)
@@ -451,19 +507,29 @@
             .sort((a, b) => b.value - a.value);
         const typeDonut = donut('Операции по типам', typeEntries, v => v + ' шт.');
 
+        const inTitle = sumOrigTitle(agg.inByCur);
+        const outTitle = sumOrigTitle(agg.outByCur);
+        const netTitle = netOrigTitle(agg.inByCur, agg.outByCur);
+        const inOrigText = inTitle ? inTitle.replace(/^Оригинал:\s*/, '') : '';
+        const outOrigText = outTitle ? outTitle.replace(/^Оригинал:\s*/, '') : '';
+        const netOrigText = netTitle ? netTitle.replace(/^Оригинал:\s*/, '') : '';
+
         host.innerHTML = `
             <div class="fxn-fin-cards">
-                <div class="fxn-fin-card" data-fin-card="in">
+                <div class="fxn-fin-card" data-fin-card="in"${inTitle ? ` title="${esc(inTitle)}"` : ''}>
                     <div class="fxn-fin-card-label">Поступления</div>
                     <div class="fxn-fin-card-val fxn-fin-in">${esc(sumLine(agg.inByCur))}</div>
+                    ${inOrigText ? `<div class="fp-cur-orig-hint">≈ ${esc(inOrigText)}</div>` : ''}
                 </div>
-                <div class="fxn-fin-card" data-fin-card="out">
+                <div class="fxn-fin-card" data-fin-card="out"${outTitle ? ` title="${esc(outTitle)}"` : ''}>
                     <div class="fxn-fin-card-label">Расходы (выводы и пр.)</div>
                     <div class="fxn-fin-card-val fxn-fin-out">${esc(sumLine(agg.outByCur))}</div>
+                    ${outOrigText ? `<div class="fp-cur-orig-hint">≈ ${esc(outOrigText)}</div>` : ''}
                 </div>
-                <div class="fxn-fin-card" data-fin-card="net">
+                <div class="fxn-fin-card" data-fin-card="net"${netTitle ? ` title="${esc(netTitle)}"` : ''}>
                     <div class="fxn-fin-card-label">Чистый поток</div>
                     <div class="fxn-fin-card-val">${esc(netLine(agg.inByCur, agg.outByCur))}</div>
+                    ${netOrigText ? `<div class="fp-cur-orig-hint">≈ ${esc(netOrigText)}</div>` : ''}
                 </div>
                 <div class="fxn-fin-card" data-fin-card="all">
                     <div class="fxn-fin-card-label">Всего операций</div>
@@ -598,6 +664,7 @@
         block.innerHTML = `
             <div class="fxn-fin-head">
                 <h2>Статистика финансов</h2>
+                <span id="fxn-fin-cur-slot" class="fxn-fin-cur-slot"></span>
                 <select class="fxn-fin-period" id="fxn-fin-period">
                     <option value="all">Всё время</option>
                     <option value="today">Сегодня</option>
@@ -623,6 +690,12 @@
             try { await FPTFinanceDB.reset(); } catch (_) {}
             load(true);
         });
+        if (window.FoxenCurrency && !window.__fxnFinCurrencyBound) {
+            window.__fxnFinCurrencyBound = true;
+            window.FoxenCurrency.onChange(() => {
+                if (document.getElementById('fxn-fin-root')) render();
+            });
+        }
         load(false);
     }
 

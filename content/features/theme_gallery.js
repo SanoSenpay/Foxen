@@ -16,10 +16,10 @@
 (() => {
     'use strict';
 
-    const R2_THEMES_BASE = 'https://cdn.foxen.site/download/Catalog/Themes/';
+    const R2_THEMES_BASE = 'https://cdn.foxen.cc/download/Catalog/Themes/';
     const INDEX_URL = R2_THEMES_BASE + 'index.json';
-    const CACHE_KEY = 'foxen_themes_catalog_cache_v3';
-    const CACHE_TIME_KEY = 'foxen_themes_catalog_time_v3';
+    const CACHE_KEY = 'foxen_themes_catalog_cache_v4';
+    const CACHE_TIME_KEY = 'foxen_themes_catalog_time_v4';
     const BOOKMARKS_KEY = 'foxenBookmarkedThemeIds';
     const CACHE_TTL = 1800 * 1000; // 30 минут кэша
 
@@ -219,6 +219,142 @@
         } catch (_) {
             return null;
         }
+    }
+
+    function storageSet(storage, data) {
+        if (!storage) return Promise.resolve();
+        try {
+            if (typeof browser !== 'undefined' && browser?.storage?.local === storage) {
+                return Promise.resolve(storage.set(data));
+            }
+            return new Promise((resolve, reject) => {
+                let settled = false;
+                const done = (err) => {
+                    if (settled) return;
+                    settled = true;
+                    if (err) reject(err);
+                    else resolve();
+                };
+                try {
+                    const maybePromise = storage.set(data, () => {
+                        const runtimeErr = typeof chrome !== 'undefined' && chrome.runtime?.lastError
+                            ? new Error(chrome.runtime.lastError.message)
+                            : null;
+                        done(runtimeErr);
+                    });
+                    if (maybePromise && typeof maybePromise.then === 'function') {
+                        maybePromise.then(() => done(null), (err) => done(err));
+                    }
+                } catch (err) {
+                    done(err);
+                }
+            });
+        } catch (err) {
+            return Promise.reject(err);
+        }
+    }
+
+    function normalizeThemeAssetUrl(url, isPreview = false) {
+        if (!url || typeof url !== 'string') return '';
+        let trimmed = url.trim();
+        if (!trimmed) return '';
+        trimmed = trimmed.replace(/^https?:\/\/cdn\.foxen\.site\/download\/Catalog\/Themes\//i, R2_THEMES_BASE);
+        trimmed = trimmed.replace(/\/Catalog\/Themes\/themes\//i, '/Catalog/Themes/');
+        if (/^https?:\/\//i.test(trimmed)) return trimmed;
+        const clean = trimmed.replace(/^\/+/, '');
+        if (isPreview) {
+            return clean.startsWith('previews/') ? R2_THEMES_BASE + clean : R2_THEMES_BASE + 'previews/' + clean;
+        }
+        return R2_THEMES_BASE + clean.replace(/^themes\//i, '');
+    }
+
+    function isPreviewAssetUrl(url) {
+        if (!url || typeof url !== 'string') return false;
+        const s = url.trim().toLowerCase();
+        return s.includes('/catalog/themes/previews/') || /_preview\.(png|jpe?g|webp)(\?|#|$)/i.test(s);
+    }
+
+    function isAnimatedBgValue(url) {
+        if (!url || typeof url !== 'string') return false;
+        const s = url.toLowerCase();
+        return s.startsWith('data:image/gif') ||
+               s.includes('image/gif') ||
+               s.includes('.gif') ||
+               s.includes('.webp') ||
+               s.includes('tenor.com') ||
+               s.includes('giphy.com');
+    }
+
+    async function fetchJsonViaProxyOnce(url) {
+        const options = { cache: 'no-store' };
+        const tryProxy = () => {
+            if (typeof browser !== 'undefined' && browser.runtime?.sendMessage) {
+                return browser.runtime.sendMessage({ action: 'fxnFetchProxy', url, options })
+                    .then((res) => (res && res.ok && res.text ? JSON.parse(res.text) : null))
+                    .catch(() => null);
+            }
+            if (typeof chrome !== 'undefined' && chrome.runtime?.sendMessage) {
+                return new Promise((resolve) => {
+                    try {
+                        chrome.runtime.sendMessage({ action: 'fxnFetchProxy', url, options }, (res) => {
+                            if (chrome.runtime.lastError || !res || !res.ok || !res.text) {
+                                resolve(null);
+                                return;
+                            }
+                            try {
+                                resolve(JSON.parse(res.text));
+                            } catch (_) {
+                                resolve(null);
+                            }
+                        });
+                    } catch (_) {
+                        resolve(null);
+                    }
+                });
+            }
+            return Promise.resolve(null);
+        };
+
+        const proxied = await tryProxy();
+        if (proxied && typeof proxied === 'object') return proxied;
+
+        const resp = await fetch(url, options);
+        if (!resp.ok) {
+            throw new Error(`HTTP ${resp.status}`);
+        }
+        return await resp.json();
+    }
+
+    async function fetchJsonViaProxy(url) {
+        if (!url) return null;
+        let lastErr = null;
+        for (let attempt = 0; attempt < 2; attempt++) {
+            try {
+                const data = await fetchJsonViaProxyOnce(url);
+                if (data && typeof data === 'object') return data;
+            } catch (err) {
+                lastErr = err;
+            }
+        }
+        if (lastErr) {
+            console.warn('[Foxen Theme Gallery] Не удалось загрузить JSON:', url, lastErr);
+        }
+        return null;
+    }
+
+    async function saveThemeToStorage(storage, themeObj, themeId) {
+        const rawBg = typeof themeObj.bgImage === 'string' ? themeObj.bgImage.trim() : '';
+        const bgImage = rawBg && !isPreviewAssetUrl(rawBg) ? rawBg : '';
+        const cleanedTheme = { ...themeObj };
+        delete cleanedTheme.bgImage;
+
+        await storageSet(storage, {
+            foxenTheme: cleanedTheme,
+            foxenThemeBgImage: bgImage,
+            foxenThemeBgIsAnimated: isAnimatedBgValue(bgImage),
+            enableCustomTheme: true,
+            foxenCurrentThemeId: themeId
+        });
     }
 
     function matchThemeId(id1, id2) {
@@ -810,33 +946,34 @@
         if (storage) {
             try {
                 // Очистка устаревших версий кэша
-                storage.remove?.(['foxen_themes_catalog_cache', 'foxen_themes_catalog_time', 'foxen_themes_catalog_cache_v2']);
-                const res = await new Promise(r => storage.get([CACHE_KEY, CACHE_TIME_KEY], r));
+                storage.remove?.([
+                    'foxen_themes_catalog_cache',
+                    'foxen_themes_catalog_time',
+                    'foxen_themes_catalog_cache_v2',
+                    'foxen_themes_catalog_cache_v3',
+                    'foxen_themes_catalog_time_v3'
+                ]);
+                const res = await storage.get([CACHE_KEY, CACHE_TIME_KEY]);
                 if (res && res[CACHE_KEY] && res[CACHE_TIME_KEY]) {
                     if (Date.now() - res[CACHE_TIME_KEY] < CACHE_TTL) {
-                        return res[CACHE_KEY];
+                        return res[CACHE_KEY].map(t => ({
+                            ...t,
+                            fileUrl: normalizeThemeAssetUrl(t.fileUrl || t.file || '', false),
+                            previewUrl: normalizeThemeAssetUrl(t.previewUrl || t.preview || '', true)
+                        }));
                     }
                 }
             } catch (_) {}
         }
 
         try {
-            const resp = await fetch(INDEX_URL, { cache: 'no-store' });
-            if (resp.ok) {
-                const data = await resp.json();
+            const data = await fetchJsonViaProxy(INDEX_URL);
+            if (data) {
                 const list = Array.isArray(data) ? data : (Array.isArray(data.themes) ? data.themes : []);
                 
                 const remoteThemes = list.map(t => {
-                    let fileUrl = t.file || '';
-                    if (!/^https?:\/\//i.test(fileUrl)) {
-                        const cleanFile = String(fileUrl).replace(/^\/+/, '').replace(/^themes\//i, '');
-                        fileUrl = R2_THEMES_BASE + cleanFile;
-                    }
-                    let previewUrl = t.preview || '';
-                    if (!/^https?:\/\//i.test(previewUrl)) {
-                        const cleanPrev = String(previewUrl).replace(/^\/+/, '');
-                        previewUrl = cleanPrev.startsWith('previews/') ? R2_THEMES_BASE + cleanPrev : R2_THEMES_BASE + 'previews/' + cleanPrev;
-                    }
+                    const fileUrl = normalizeThemeAssetUrl(t.file || '', false);
+                    const previewUrl = normalizeThemeAssetUrl(t.preview || '', true);
 
                     // Определение категории
                     let category = 'dark';
@@ -867,7 +1004,7 @@
 
                 if (remoteThemes.length > 0) {
                     if (storage) {
-                        storage.set({
+                        await storageSet(storage, {
                             [CACHE_KEY]: remoteThemes,
                             [CACHE_TIME_KEY]: Date.now()
                         });
@@ -886,24 +1023,25 @@
     async function loadActiveThemeInfo() {
         const storage = getStorage();
         if (!storage) return null;
-        return new Promise(resolve => {
-            storage.get(['foxenTheme', 'foxenCurrentThemeId', 'enableCustomTheme', BOOKMARKS_KEY], res => {
-                if (res && Array.isArray(res[BOOKMARKS_KEY])) {
-                    _bookmarkedIds = new Set(res[BOOKMARKS_KEY]);
-                }
-                const isCustomOn = res?.enableCustomTheme !== false;
-                if (!isCustomOn) {
-                    _activeThemeId = null;
-                } else if (res?.foxenCurrentThemeId) {
-                    _activeThemeId = res.foxenCurrentThemeId;
-                } else if (res?.foxenTheme?.name) {
-                    _activeThemeId = res.foxenTheme.name;
-                } else {
-                    _activeThemeId = null;
-                }
-                resolve(_activeThemeId);
-            });
-        });
+        try {
+            const res = await storage.get(['foxenTheme', 'foxenCurrentThemeId', 'enableCustomTheme', BOOKMARKS_KEY]);
+            if (res && Array.isArray(res[BOOKMARKS_KEY])) {
+                _bookmarkedIds = new Set(res[BOOKMARKS_KEY]);
+            }
+            const isCustomOn = res?.enableCustomTheme !== false;
+            if (!isCustomOn) {
+                _activeThemeId = null;
+            } else if (res?.foxenCurrentThemeId) {
+                _activeThemeId = res.foxenCurrentThemeId;
+            } else if (res?.foxenTheme?.name) {
+                _activeThemeId = res.foxenTheme.name;
+            } else {
+                _activeThemeId = null;
+            }
+            return _activeThemeId;
+        } catch (_) {
+            return _activeThemeId;
+        }
     }
 
     // Применить выбранную тему
@@ -919,50 +1057,21 @@
         }
 
         try {
-            let themeObj = null;
+            const fileUrl = normalizeThemeAssetUrl(theme.fileUrl, false);
+            const themeObj = fileUrl ? await fetchJsonViaProxy(fileUrl) : null;
 
-            // 1. Попытка скачать .fptheme
-            if (theme.fileUrl) {
-                try {
-                    const res = await fetch(theme.fileUrl);
-                    if (res.ok) {
-                        themeObj = await res.json();
-                    }
-                } catch (e) {
-                    console.warn('[Foxen Theme Gallery] Не удалось скачать .fptheme, применяем встроенные параметры:', e);
+            if (!themeObj || typeof themeObj !== 'object') {
+                if (typeof showNotification === 'function') {
+                    showNotification(`Не удалось скачать файл темы «${theme.name}». Попробуйте ещё раз.`, true);
                 }
+                return;
             }
 
-            // 2. Fallback из встроенных параметров
-            if (!themeObj) {
-                const c = theme.colors || {};
-                themeObj = {
-                    name: theme.name,
-                    id: theme.id,
-                    bgColor1: c.bgColor1 || '#0c0a09',
-                    bgColor2: c.bgColor2 || '#27272a',
-                    containerBgColor: c.containerBgColor || '#09090b',
-                    containerBgOpacity: 0.88,
-                    textColor: c.textColor || '#f4f4f5',
-                    linkColor: c.linkColor || '#38bdf8',
-                    bgImage: theme.previewUrl || null,
-                    font: 'Helvetica Neue',
-                    bgBlur: 0,
-                    bgBrightness: 100,
-                    borderRadius: 8,
-                    enableGlassmorphism: true,
-                    glassmorphismBlur: 10
-                };
-            }
+            themeObj.name = themeObj.name || theme.name;
+            themeObj.id = themeObj.id || theme.id;
 
-            // Сохраняем в storage
-            await new Promise(r => storage.set({
-                foxenTheme: themeObj,
-                foxenThemeBgImage: themeObj.bgImage || theme.previewUrl || '',
-                foxenThemeBgIsAnimated: false,
-                enableCustomTheme: true,
-                foxenCurrentThemeId: theme.id
-            }, r));
+            // Сохраняем в storage без дублирования bgImage и без подмены на previewUrl
+            await saveThemeToStorage(storage, themeObj, theme.id);
 
             _activeThemeId = theme.id;
 
@@ -998,12 +1107,12 @@
         if (!storage) return;
 
         try {
-            await new Promise(r => storage.set({
+            await storageSet(storage, {
                 enableCustomTheme: false,
                 foxenTheme: {},
                 foxenThemeBgImage: '',
                 foxenCurrentThemeId: null
-            }, r));
+            });
 
             _activeThemeId = null;
 
@@ -1034,7 +1143,7 @@
             _bookmarkedIds.add(themeId);
         }
 
-        await new Promise(r => storage.set({ [BOOKMARKS_KEY]: Array.from(_bookmarkedIds) }, r));
+        await storage.set({ [BOOKMARKS_KEY]: Array.from(_bookmarkedIds) });
 
         if (btnEl) {
             const isFav = _bookmarkedIds.has(themeId);
@@ -1068,13 +1177,7 @@
 
                 const storage = getStorage();
                 if (storage) {
-                    await new Promise(r => storage.set({
-                        foxenTheme: themeObj,
-                        foxenThemeBgImage: themeObj.bgImage || '',
-                        foxenThemeBgIsAnimated: false,
-                        enableCustomTheme: true,
-                        foxenCurrentThemeId: 'custom_' + Date.now()
-                    }, r));
+                    await saveThemeToStorage(storage, themeObj, 'custom_' + Date.now());
 
                     if (typeof window.applyCustomTheme === 'function') {
                         await window.applyCustomTheme();
@@ -1177,7 +1280,7 @@
         if (!_livePreviewPrevState) return;
         const storage = getStorage();
         if (storage) {
-            await new Promise(r => storage.set(_livePreviewPrevState, r));
+            await storageSet(storage, _livePreviewPrevState);
         }
         _livePreviewPrevState = null;
         _livePreviewActiveTheme = null;
@@ -1195,9 +1298,22 @@
         if (!theme) return;
 
         const storage = getStorage();
+        const fileUrl = normalizeThemeAssetUrl(theme.fileUrl, false);
+        const themeObj = fileUrl ? await fetchJsonViaProxy(fileUrl) : null;
+        if (!themeObj || typeof themeObj !== 'object') {
+            _livePreviewActiveTheme = null;
+            if (typeof showNotification === 'function') {
+                showNotification(`Не удалось загрузить предпросмотр темы «${theme.name}».`, true);
+            }
+            return;
+        }
+
+        themeObj.name = themeObj.name || theme.name;
+        themeObj.id = themeObj.id || theme.id;
+
         if (storage && !_livePreviewPrevState) {
             try {
-                const current = await new Promise(r => storage.get(['enableCustomTheme', 'foxenTheme', 'foxenThemeBgImage', 'foxenThemeBgIsAnimated', 'foxenCurrentThemeId'], r));
+                const current = await storage.get(['enableCustomTheme', 'foxenTheme', 'foxenThemeBgImage', 'foxenThemeBgIsAnimated', 'foxenCurrentThemeId']);
                 _livePreviewPrevState = {
                     enableCustomTheme: current?.enableCustomTheme ?? false,
                     foxenTheme: current?.foxenTheme || {},
@@ -1213,44 +1329,8 @@
 
         _livePreviewActiveTheme = theme;
 
-        let themeObj = null;
-        if (theme.fileUrl) {
-            try {
-                const res = await fetch(theme.fileUrl);
-                if (res.ok) {
-                    themeObj = await res.json();
-                }
-            } catch (_) {}
-        }
-        if (!themeObj) {
-            const c = theme.colors || {};
-            themeObj = {
-                name: theme.name,
-                id: theme.id,
-                bgColor1: c.bgColor1 || '#0c0a09',
-                bgColor2: c.bgColor2 || '#27272a',
-                containerBgColor: c.containerBgColor || '#09090b',
-                containerBgOpacity: 0.88,
-                textColor: c.textColor || '#f4f4f5',
-                linkColor: c.linkColor || '#38bdf8',
-                bgImage: theme.previewUrl || null,
-                font: 'Helvetica Neue',
-                bgBlur: 0,
-                bgBrightness: 100,
-                borderRadius: 8,
-                enableGlassmorphism: true,
-                glassmorphismBlur: 10
-            };
-        }
-
         if (storage) {
-            await new Promise(r => storage.set({
-                foxenTheme: themeObj,
-                foxenThemeBgImage: themeObj.bgImage || theme.previewUrl || '',
-                foxenThemeBgIsAnimated: false,
-                enableCustomTheme: true,
-                foxenCurrentThemeId: theme.id
-            }, r));
+            await saveThemeToStorage(storage, themeObj, theme.id);
         }
 
         if (typeof window.applyCustomTheme === 'function') {
@@ -1339,7 +1419,7 @@
         modal.innerHTML = `
             <div class="fxn-tg-modal-window" role="dialog" aria-modal="true">
                 <div class="fxn-tg-modal-img-wrap">
-                    <img class="fxn-tg-modal-img" src="${theme.previewUrl}" alt="${escapeHtml(theme.name)}" onerror="this.src='https://cdn.foxen.site/download/Catalog/Themes/previews/azure_horizon_preview.png'" />
+                    <img class="fxn-tg-modal-img" src="${theme.previewUrl}" alt="${escapeHtml(theme.name)}" onerror="this.src='https://cdn.foxen.cc/download/Catalog/Themes/previews/azure_horizon_preview.png'" />
                     <button type="button" class="fxn-tg-modal-close" title="Закрыть (Esc)">
                         ${ICONS.close}
                     </button>
@@ -1468,7 +1548,7 @@
             return `
                 <div class="fxn-tg-card ${isActive ? 'is-active' : ''}" data-theme-id="${escapeHtml(t.id)}">
                     <div class="fxn-tg-card-preview-wrap" data-act="open-preview" title="Нажмите для просмотра и предпросмотра">
-                        <img class="fxn-tg-card-img" src="${t.previewUrl}" alt="${escapeHtml(t.name)}" loading="lazy" onerror="this.src='https://cdn.foxen.site/download/Catalog/Themes/previews/azure_horizon_preview.png'" />
+                        <img class="fxn-tg-card-img" src="${t.previewUrl}" alt="${escapeHtml(t.name)}" loading="lazy" onerror="this.src='https://cdn.foxen.cc/download/Catalog/Themes/previews/azure_horizon_preview.png'" />
                         <div class="fxn-tg-card-overlay"></div>
 
                         <button type="button" class="fxn-tg-bookmark-btn ${isFav ? 'bookmarked' : ''}" data-act="fav" title="${isFav ? 'Удалить из закладок' : 'В закладки'}">

@@ -91,7 +91,11 @@
         if (!/\/lots\/offer/.test(window.location.pathname)) return;
         enhance();
         const root = document.getElementById('content') || document.body;
-        new MutationObserver(enhance).observe(root, { childList: true, subtree: true });
+        let deb = null;
+        new MutationObserver(() => {
+            if (deb) return;
+            deb = setTimeout(() => { deb = null; enhance(); }, 250);
+        }).observe(root, { childList: true, subtree: true });
     }
 
     if (document.readyState === 'loading') {

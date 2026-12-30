@@ -1,6 +1,6 @@
 /**
  * Foxen Web Bridge Protocol (Monochrome Edition)
- * Listens for 1-Click theme/sound installation requests from web.foxen.site and localhost.
+ * Listens for 1-Click theme/sound installation requests from foxen.cc and localhost.
  * Shows a sleek monochrome modal confirmation window on FunPay / Website to apply theme or sound.
  */
 
@@ -89,13 +89,31 @@
     }
 
     window.addEventListener('message', async (event) => {
-        if (!event.data) return;
+        if (!event || event.source !== window || !event.data) return;
+        const origin = String(event.origin || '');
+        const isFoxenOrigin = /^https:\/\/(?:[a-z0-9-]+\.)?foxen\.cc(?::\d+)?$/i.test(origin) ||
+                              /^http:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?$/i.test(origin);
+        const isFunPayOrigin = /^https:\/\/(?:[a-z0-9-]+\.)?funpay\.com(?::\d+)?$/i.test(origin);
+        if (!isFoxenOrigin && !isFunPayOrigin) return;
+
         const validSources = ['foxen-web-hub', 'foxen-web', 'foxen-web-app', 'foxen-website', 'foxen-web-catalog', 'foxen-themes'];
         const isFromWeb = validSources.includes(event.data.source) || event.data.target === 'foxen-extension' || (typeof event.data.action === 'string' && event.data.action.startsWith('FOXEN_'));
         if (!isFromWeb) return;
 
         const action = event.data.action || event.data.type;
         if (!action) return;
+
+        const privilegedActions = new Set([
+            'FOXEN_REQUEST_EXPORT',
+            'FOXEN_REQUEST_SETTINGS_EXPORT',
+            'FOXEN_REQUEST_USER_PROFILE',
+            'FOXEN_INITIATE_FP_LINK',
+            'FOXEN_REQUEST_FP_LINK',
+            'FOXEN_SYNC_NICKNAME_EFFECT',
+            'FOXEN_SYNC_BOOKMARKS'
+        ]);
+        if (privilegedActions.has(action) && !isFoxenOrigin) return;
+
         const { theme, sound, themeName, soundName } = event.data;
 
         if (action === 'FOXEN_PING') {
@@ -203,10 +221,13 @@
                 const clean = u ? u.replace(/[\s_-]+/g, '') : null;
 
                 if (typeof event.data.effect !== 'undefined') {
-                    toSet.fxn_my_nickname_effect = event.data.effect || null;
+                    const normalizedEff = (event.data.effect && window.FOXEN_NICKNAME_FX)
+                        ? window.FOXEN_NICKNAME_FX.encodeCompactEffect(event.data.effect)
+                        : (event.data.effect || null);
+                    toSet.fxn_my_nickname_effect = normalizedEff;
                     if (u && clean) {
-                        toSet[`fxn_effect_${u}`] = event.data.effect || null;
-                        toSet[`fxn_effect_${clean}`] = event.data.effect || null;
+                        toSet[`fxn_effect_${u}`] = normalizedEff;
+                        toSet[`fxn_effect_${clean}`] = normalizedEff;
                     }
                 }
                 if (typeof event.data.custom_emoji !== 'undefined') {
@@ -244,7 +265,9 @@
             /userInfo/i, /Cache/i, /Logs/i, /Seeded/i, /banner/i, /news/i, /announcement/i, /telemetry/i,
             /wallpaper/i, /imageStore/i, /canvas/i, /history/i, /unread/i, /heartbeat/i, /poll/i, /processed/i,
             /collecting/i, /lastUpdate/i, /token/i, /auth_code/i, /tg_owner/i, /profile:/i, /DescrCache/i,
-            /greetedUsers/i, /lastReadNews/i, /fxnLastReadNewsId/i
+            /greetedUsers/i, /lastReadNews/i, /fxnLastReadNewsId/i,
+            /foxenAIProvider/i, /apiKey/i, /secret/i, /password/i, /telegram/i, /botToken/i, /webhook/i,
+            /fxnProfileSession/i, /license/i
         ];
 
         const isJunk = (key) => {
@@ -315,21 +338,43 @@
 
     let _catalogThemesCache = null;
 
+    async function fetchBridgeJson(url) {
+        const options = { cache: 'no-store' };
+        if (typeof browser !== 'undefined' && browser.runtime?.sendMessage) {
+            try {
+                const proxyRes = await browser.runtime.sendMessage({ action: 'fxnFetchProxy', url, options });
+                if (proxyRes && proxyRes.ok && proxyRes.text) {
+                    return JSON.parse(proxyRes.text);
+                }
+            } catch (_) {}
+        } else if (typeof chrome !== 'undefined' && chrome.runtime?.sendMessage) {
+            try {
+                const proxyRes = await new Promise((resolve) => {
+                    try {
+                        chrome.runtime.sendMessage({ action: 'fxnFetchProxy', url, options }, (res) => {
+                            if (chrome.runtime.lastError) resolve(null);
+                            else resolve(res || null);
+                        });
+                    } catch (_) {
+                        resolve(null);
+                    }
+                });
+                if (proxyRes && proxyRes.ok && proxyRes.text) {
+                    return JSON.parse(proxyRes.text);
+                }
+            } catch (_) {}
+        }
+
+        const resp = await fetch(url, options);
+        if (!resp.ok) return null;
+        return await resp.json();
+    }
+
     async function fetchThemesCatalogForBridge() {
         if (_catalogThemesCache && _catalogThemesCache.length > 0) return _catalogThemesCache;
         try {
-            let resp = null;
-            if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.sendMessage) {
-                const proxyRes = await new Promise(r => chrome.runtime.sendMessage({ action: 'fxnFetchProxy', url: 'https://cdn.foxen.site/download/Catalog/Themes/index.json', options: { cache: 'no-store' } }, r)).catch(() => null);
-                if (proxyRes && proxyRes.ok && proxyRes.text) {
-                    try { resp = { ok: true, json: async () => JSON.parse(proxyRes.text) }; } catch (_) {}
-                }
-            }
-            if (!resp) {
-                resp = await fetch('https://cdn.foxen.site/download/Catalog/Themes/index.json', { cache: 'no-store' }).catch(() => null);
-            }
-            if (resp && resp.ok) {
-                const data = await resp.json();
+            const data = await fetchBridgeJson('https://cdn.foxen.cc/download/Catalog/Themes/index.json');
+            if (data) {
                 _catalogThemesCache = Array.isArray(data) ? data : (data.themes || []);
                 return _catalogThemesCache;
             }
@@ -341,20 +386,23 @@
         if (!url || typeof url !== 'string') return null;
         let trimmed = url.trim();
         if (!trimmed) return null;
-        if (trimmed.includes('cdn.foxen.site/download/Catalog/Themes/themes/')) {
-            trimmed = trimmed.replace('cdn.foxen.site/download/Catalog/Themes/themes/', 'cdn.foxen.site/download/Catalog/Themes/');
+        if (trimmed.includes('cdn.foxen.site/download/Catalog/Themes/')) {
+            trimmed = trimmed.replace('cdn.foxen.site/download/Catalog/Themes/', 'cdn.foxen.cc/download/Catalog/Themes/');
+        }
+        if (trimmed.includes('cdn.foxen.cc/download/Catalog/Themes/themes/')) {
+            trimmed = trimmed.replace('cdn.foxen.cc/download/Catalog/Themes/themes/', 'cdn.foxen.cc/download/Catalog/Themes/');
         }
         if (/^(https?:|data:|blob:)/i.test(trimmed)) return trimmed;
         if (trimmed.startsWith('previews/')) {
-            return `https://cdn.foxen.site/download/Catalog/Themes/${trimmed}`;
+            return `https://cdn.foxen.cc/download/Catalog/Themes/${trimmed}`;
         }
         if (trimmed.startsWith('themes/')) {
-            return `https://cdn.foxen.site/download/Catalog/Themes/${trimmed.replace(/^themes\//, '')}`;
+            return `https://cdn.foxen.cc/download/Catalog/Themes/${trimmed.replace(/^themes\//, '')}`;
         }
         if (trimmed.endsWith('.fptheme')) {
-            return `https://cdn.foxen.site/download/Catalog/Themes/${trimmed}`;
+            return `https://cdn.foxen.cc/download/Catalog/Themes/${trimmed}`;
         }
-        return `https://cdn.foxen.site/download/Catalog/Themes/previews/${trimmed.replace(/^\/+/, '')}`;
+        return `https://cdn.foxen.cc/download/Catalog/Themes/previews/${trimmed.replace(/^\/+/, '')}`;
     }
 
     function checkIsAnimatedBg(url) {
@@ -428,17 +476,17 @@
 
         const themeDesc = themeData.description || themeData.desc || '';
 
-        // Определяем ссылку на скачивание исходного .fptheme с cdn.foxen.site
+        // Определяем ссылку на скачивание исходного .fptheme с cdn.foxen.cc
         let fileUrl = themeData.fileUrl || themeData.downloadUrl || themeData.githubRawUrl || themeData.url || null;
         if (!fileUrl && themeData.file) {
             fileUrl = resolveBridgeThemeUrl(themeData.file);
         }
         if (!fileUrl && themeData.filename) {
-            fileUrl = `https://cdn.foxen.site/download/Catalog/Themes/${themeData.filename.replace(/^themes\//, '')}`;
+            fileUrl = `https://cdn.foxen.cc/download/Catalog/Themes/${themeData.filename.replace(/^themes\//, '')}`;
         }
         if (!fileUrl && (themeData.id || themeData.canonicalId || themeData.slug)) {
             const rawId = (themeData.id || themeData.canonicalId || themeData.slug);
-            fileUrl = `https://cdn.foxen.site/download/Catalog/Themes/${rawId}.fptheme`;
+            fileUrl = `https://cdn.foxen.cc/download/Catalog/Themes/${rawId}.fptheme`;
         }
         if (fileUrl) {
             fileUrl = resolveBridgeThemeUrl(fileUrl);
@@ -452,9 +500,8 @@
             themeDownloadPromise = (async () => {
                 try {
                     const resolvedFileUrl = resolveBridgeThemeUrl(fileUrl);
-                    const res = await fetch(resolvedFileUrl, { cache: 'no-cache' });
-                    if (res.ok) {
-                        const downloaded = await res.json();
+                    const downloaded = await fetchBridgeJson(resolvedFileUrl);
+                    if (downloaded && typeof downloaded === 'object') {
                         actualTheme = downloaded;
                         console.log('[Foxen Bridge] Успешно скачан оригинальный .fptheme с cdn:', downloaded);
 
@@ -592,9 +639,9 @@
             btn.innerHTML = `<span class="material-symbols-outlined" style="font-size: 19px;">sync</span> Установка...`;
 
             try {
-                // Если скачивание темы еще идет, подождем его до 2 секунд
+                // Если скачивание темы еще идет, подождем его до 8 секунд
                 if (themeDownloadPromise) {
-                    try { await Promise.race([themeDownloadPromise, new Promise(r => setTimeout(r, 2000))]); } catch(_) {}
+                    try { await Promise.race([themeDownloadPromise, new Promise(r => setTimeout(r, 8000))]); } catch(_) {}
                 }
 
                 // Подготавливаем объект темы и передаём напрямую в стандартный модуль импорта тем Foxen (theme.js)
@@ -917,7 +964,7 @@
 
             const foxenLogoUrl = (typeof chrome !== 'undefined' && chrome.runtime?.getURL)
                 ? chrome.runtime.getURL('icons/icon128.png')
-                : 'https://web.foxen.site/icons/icon128.png';
+                : 'https://foxen.cc/icons/icon128.png';
 
             const backdrop = document.createElement('div');
             backdrop.id = 'foxenLinkConfirmModal';
@@ -934,7 +981,7 @@
                         </div>
                         <div>
                             <h3 class="fxn-link-modal-title">Подтверждение привязки Foxen</h3>
-                            <p class="fxn-link-modal-sub">Запрос от сервиса web.foxen.site</p>
+                            <p class="fxn-link-modal-sub">Запрос от сервиса foxen.cc</p>
                         </div>
                     </div>
 

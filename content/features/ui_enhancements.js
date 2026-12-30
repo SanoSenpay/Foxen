@@ -38,65 +38,108 @@ function _fxnCfg() {
         title: 'Статистика продаж',
         totalMoneyLabel: 'Всего заработано',
         uniquePartyLabel: 'Уникальных покупателей',
-        topPartyLabel: '🏆 Самый активный покупатель:',
+        topPartyLabel: 'Самый активный покупатель:',
+        dynamicsTitle: 'Динамика продаж',
         loadingTitle: 'Загружаем продажи…'
     };
+}
+
+function _setResetBtnState(btn, loading) {
+    if (!btn) return;
+    btn.disabled = !!loading;
+    btn.classList.toggle('is-loading', !!loading);
+    const label = btn.querySelector('.fp-reset-label');
+    if (label) {
+        label.textContent = loading ? 'Обновление...' : 'Обновить';
+    } else {
+        btn.textContent = loading ? 'Обновление...' : 'Обновить';
+    }
+    const ico = btn.querySelector('.material-symbols-rounded');
+    if (ico) ico.classList.toggle('is-spinning', !!loading);
 }
 
 function getStatsBlockHTML() {
     return `
     <div class="foxen-stats-container">
         <div class="fp-stats-header">
-            <h1>${_fxnCfg().title}</h1>
-            <div class="fp-stats-controls">
-                <button type="button" class="btn btn-default" id="fpTools-stats-reset">Обновить</button>
-                <button type="button" class="btn btn-default fp-stats-search-toggle" id="fpTools-stats-search-toggle" title="Поиск по заказам"><span class="material-symbols-rounded" style="font-size:18px;vertical-align:-4px;">search</span></button>
-                <button type="button" class="btn btn-default fp-stats-filter-toggle" id="fpTools-stats-filter-toggle" title="Фильтры и сортировка"><span class="material-symbols-rounded" style="font-size:18px;vertical-align:-4px;">tune</span></button>
-                <button type="button" class="btn btn-default" id="fpTools-stats-accuracy" title="Почему цифры могут отличаться от FunPay" style="color:#f0a040;"><span class="material-symbols-rounded" style="font-size:18px;vertical-align:-4px;">info</span></button>
-                
+            <div class="fp-stats-title-group">
+                <span class="fp-stats-title-icon" aria-hidden="true">
+                    <span class="material-symbols-rounded">trending_up</span>
+                </span>
+                <h1>${_fxnCfg().title}</h1>
+            </div>
+            <div class="fp-stats-modebar" id="fpTools-stats-modebar" role="tablist" aria-label="Режимы статистики">
+                <button type="button" role="tab" aria-selected="true" class="fp-stats-mode-btn active" data-mode="cards"><span class="material-symbols-rounded" aria-hidden="true">dashboard</span><span>Карточки</span></button>
+                <button type="button" role="tab" aria-selected="false" class="fp-stats-mode-btn" data-mode="charts"><span class="material-symbols-rounded" aria-hidden="true">show_chart</span><span>Графики</span></button>
+                <button type="button" role="tab" aria-selected="false" class="fp-stats-mode-btn" data-mode="diagrams"><span class="material-symbols-rounded" aria-hidden="true">pie_chart</span><span>Диаграммы</span></button>
+                <button type="button" role="tab" aria-selected="false" class="fp-stats-mode-btn" data-mode="detailed"><span class="material-symbols-rounded" aria-hidden="true">table_rows</span><span>Детально</span></button>
+                <button type="button" role="tab" aria-selected="false" class="fp-stats-mode-btn" data-mode="full"><span class="material-symbols-rounded" aria-hidden="true">apps</span><span>Полный</span></button>
+            </div>
+        </div>
+
+        <div class="fp-stats-toolbar" role="toolbar" aria-label="Фильтры и действия статистики">
+            <div class="fp-stats-toolbar-left" role="group" aria-label="Период и фильтры">
+                <div class="fp-period-pills" role="group" aria-label="Быстрый выбор периода">
+                    <button type="button" class="fp-pill-btn fp-period-pill" data-period="7d" aria-pressed="false">7 дней</button>
+                    <button type="button" class="fp-pill-btn fp-period-pill" data-period="30d" aria-pressed="false">30 дней</button>
+                    <button type="button" class="fp-pill-btn fp-period-pill" data-period="all" aria-pressed="false">Всё время</button>
+                </div>
+
+                <select class="fp-pill-select" id="fpTools-stats-period" aria-label="Выбор периода">
+                    <option value="today">Сегодня</option>
+                    <option value="yesterday">Вчера</option>
+                    <option value="24h">24 часа</option>
+                    <option value="7d">7 дней</option>
+                    <option value="30d">30 дней</option>
+                    <option value="90d">90 дней</option>
+                    <option value="365d">За год</option>
+                    <option value="all">Всё время</option>
+                </select>
+
+                <button type="button" class="fp-pill-btn fp-stats-filter-toggle" id="fpTools-stats-filter-toggle" aria-expanded="false" aria-controls="fpTools-stats-filterbar" title="Фильтры статусов и сортировка">
+                    <span class="material-symbols-rounded" aria-hidden="true">tune</span>
+                    <span>Статус</span>
+                    <span class="material-symbols-rounded fp-pill-chev" aria-hidden="true">expand_more</span>
+                </button>
+
                 <div class="fp-lot-combobox-wrap" id="fpTools-lot-combobox-wrap">
-                    <button type="button" class="btn btn-default fp-lot-combobox-trigger" id="fpTools-lot-trigger" title="Фильтровать статистику по конкретному лоту">
-                        <span class="material-symbols-rounded" style="font-size:18px;vertical-align:-4px;">inventory_2</span>
+                    <button type="button" class="fp-pill-btn fp-lot-combobox-trigger" id="fpTools-lot-trigger" aria-expanded="false" title="Фильтровать статистику по конкретному лоту">
+                        <span class="material-symbols-rounded" aria-hidden="true">inventory_2</span>
                         <span class="fp-lot-trigger-text" id="fpTools-lot-trigger-text">Все лоты</span>
-                        <span class="fp-lot-trigger-arrow">▾</span>
+                        <span class="material-symbols-rounded fp-lot-trigger-arrow" aria-hidden="true">expand_more</span>
                     </button>
                     <div class="fp-lot-dropdown" id="fpTools-lot-dropdown" style="display:none;">
                         <div class="fp-lot-dropdown-search-wrap">
-                            <span class="material-symbols-rounded">search</span>
+                            <span class="material-symbols-rounded" aria-hidden="true">search</span>
                             <input type="text" id="fpTools-lot-search" placeholder="Поиск лота..." autocomplete="off">
-                            <button type="button" id="fpTools-lot-search-clear" style="display:none;">×</button>
+                            <button type="button" id="fpTools-lot-search-clear" style="display:none;" aria-label="Очистить">×</button>
                         </div>
                         <div class="fp-lot-dropdown-list" id="fpTools-lot-list">
                             <div class="fp-lot-dropdown-empty">Загрузка лотов…</div>
                         </div>
                     </div>
                 </div>
+            </div>
 
-                <select class="form-control" id="fpTools-stats-period">
-                    <option value="today">За сегодня</option>
-                    <option value="yesterday">За вчера</option>
-                    <option value="24h">За 24 часа</option>
-                    <option value="7d">За неделю</option>
-                    <option value="30d">За месяц</option>
-                    <option value="365d">За год</option>
-                    <option value="all">Всё время</option>
-                </select>
+            <div class="fp-stats-controls" role="group" aria-label="Действия">
+                <button type="button" class="fp-pill-btn fp-pill-icon fp-stats-search-toggle" id="fpTools-stats-search-toggle" aria-pressed="false" aria-label="Поиск по заказам" title="Поиск по заказам">
+                    <span class="material-symbols-rounded" aria-hidden="true">search</span>
+                </button>
+                <button type="button" class="fp-pill-btn" id="fpTools-stats-reset" title="Пересобрать историю заказов">
+                    <span class="material-symbols-rounded" aria-hidden="true">refresh</span>
+                    <span class="fp-reset-label">Обновить</span>
+                </button>
+                <button type="button" class="fp-pill-btn fp-pill-icon" id="fpTools-stats-accuracy" aria-label="Почему цифры могут отличаться от FunPay" title="Почему цифры могут отличаться от FunPay">
+                    <span class="material-symbols-rounded" aria-hidden="true">info</span>
+                </button>
             </div>
         </div>
 
-        <div class="fp-stats-modebar" id="fpTools-stats-modebar">
-            <button type="button" class="fp-stats-mode-btn active" data-mode="cards"><span class="material-symbols-rounded">dashboard</span>Карточки</button>
-            <button type="button" class="fp-stats-mode-btn" data-mode="charts"><span class="material-symbols-rounded">show_chart</span>Графики</button>
-            <button type="button" class="fp-stats-mode-btn" data-mode="diagrams"><span class="material-symbols-rounded">pie_chart</span>Диаграммы</button>
-            <button type="button" class="fp-stats-mode-btn" data-mode="detailed"><span class="material-symbols-rounded">table_rows</span>Детально</button>
-            <button type="button" class="fp-stats-mode-btn" data-mode="full"><span class="material-symbols-rounded">apps</span>Полный</button>
-        </div>
-
         <div class="fp-stats-searchbar" id="fpTools-stats-searchbar" style="display:none;">
-            <span class="material-symbols-rounded fp-stats-search-ico">search</span>
+            <span class="material-symbols-rounded fp-stats-search-ico" aria-hidden="true">search</span>
             <input type="text" id="fpTools-stats-search" placeholder="Поиск по заказам: покупатель, товар, категория…" autocomplete="off">
             <button type="button" id="fpTools-stats-search-btn">Найти</button>
-            <button type="button" id="fpTools-stats-search-clear" title="Сбросить">×</button>
+            <button type="button" id="fpTools-stats-search-clear" title="Сбросить" aria-label="Сбросить поиск">×</button>
         </div>
 
         <div class="fp-stats-filterbar" id="fpTools-stats-filterbar" style="display:none;">
@@ -123,87 +166,124 @@ function getStatsBlockHTML() {
         <div id="fpTools-stats-modeview"></div>
 
         <div id="fpTools-stats-cards">
-        <div class="fp-stats-grid">
-            <div class="fp-stat-card stat-card-large stat-card-revenue">
-                <div class="stat-card-icon">💰</div>
-                <div class="stat-card-content">
-                    <div class="stat-card-label">${_fxnCfg().totalMoneyLabel}</div>
-                    <div class="stat-card-value" id="fpTools-stats-total-revenue">0 ₽</div>
+            <div class="fp-stats-grid fp-stats-kpi-grid">
+                <div class="fp-stat-card stat-card-revenue">
+                    <div class="stat-card-icon fp-ico-accent" aria-hidden="true">
+                        <span class="material-symbols-rounded">account_balance_wallet</span>
+                    </div>
+                    <div class="stat-card-content">
+                        <div class="stat-card-label">${_fxnCfg().totalMoneyLabel}</div>
+                        <div class="stat-card-value-row">
+                            <div class="stat-card-value" id="fpTools-stats-total-revenue">0 ₽</div>
+                            <span class="fp-stat-trend" id="fpTools-trend-revenue"></span>
+                        </div>
+                    </div>
+                    <div class="fp-kpi-spark" id="fpTools-spark-revenue" aria-hidden="true"></div>
+                </div>
+                <div class="fp-stat-card">
+                    <div class="stat-card-icon" aria-hidden="true">
+                        <span class="material-symbols-rounded">inventory_2</span>
+                    </div>
+                    <div class="stat-card-content">
+                        <div class="stat-card-label">${_fxnCfg().totalOrdersLabel || "Всего заказов"}</div>
+                        <div class="stat-card-value-row">
+                            <div class="stat-card-value" id="fpTools-stats-total-orders">0</div>
+                            <span class="fp-stat-trend" id="fpTools-trend-orders"></span>
+                        </div>
+                    </div>
+                    <div class="fp-kpi-spark" id="fpTools-spark-orders" aria-hidden="true"></div>
+                </div>
+                <div class="fp-stat-card">
+                    <div class="stat-card-icon fp-ico-accent" aria-hidden="true">
+                        <span class="material-symbols-rounded">monitoring</span>
+                    </div>
+                    <div class="stat-card-content">
+                        <div class="stat-card-label">Средний чек</div>
+                        <div class="stat-card-value-row">
+                            <div class="stat-card-value" id="fpTools-stats-average-sale-price">0 ₽</div>
+                            <span class="fp-stat-trend" id="fpTools-trend-avg"></span>
+                        </div>
+                    </div>
+                    <div class="fp-kpi-spark" id="fpTools-spark-avg" aria-hidden="true"></div>
+                </div>
+                <div class="fp-stat-card">
+                    <div class="stat-card-icon fp-ico-accent" aria-hidden="true">
+                        <span class="material-symbols-rounded">group</span>
+                    </div>
+                    <div class="stat-card-content">
+                        <div class="stat-card-label">${_fxnCfg().uniquePartyLabel}</div>
+                        <div class="stat-card-value-row">
+                            <div class="stat-card-value" id="fpTools-stats-unique-customers">0</div>
+                            <span class="fp-stat-trend" id="fpTools-trend-buyers"></span>
+                        </div>
+                    </div>
+                    <div class="fp-kpi-spark" id="fpTools-spark-buyers" aria-hidden="true"></div>
                 </div>
             </div>
-            <div class="fp-stat-card">
-                <div class="stat-card-icon">📦</div>
-                <div class="stat-card-content">
-                    <div class="stat-card-label">${_fxnCfg().totalOrdersLabel || "Всего заказов"}</div>
-                    <div class="stat-card-value" id="fpTools-stats-total-orders">0</div>
-                </div>
-            </div>
-            <div class="fp-stat-card">
-                <div class="stat-card-icon">📈</div>
-                <div class="stat-card-content">
-                    <div class="stat-card-label">Средний чек</div>
-                    <div class="stat-card-value" id="fpTools-stats-average-sale-price">0 ₽</div>
-                </div>
-            </div>
-            <div class="fp-stat-card stat-card-success">
-                <div class="stat-card-icon">✅</div>
-                <div class="stat-card-content">
-                    <div class="stat-card-label">Закрыто</div>
-                    <div class="stat-card-value" id="fpTools-stats-orders-closed">0</div>
-                </div>
-            </div>
-            <div class="fp-stat-card stat-card-pending">
-                <div class="stat-card-icon">⏳</div>
-                <div class="stat-card-content">
-                    <div class="stat-card-label">В ожидании</div>
-                    <div class="stat-card-value" id="fpTools-stats-orders-pending">0</div>
-                </div>
-            </div>
-            <div class="fp-stat-card stat-card-refund">
-                <div class="stat-card-icon">↩️</div>
-                <div class="stat-card-content">
-                    <div class="stat-card-label">${_fxnCfg().refundLabel || 'Возвраты'}</div>
-                    <div class="stat-card-value" id="fpTools-stats-orders-refund">0</div>
-                </div>
-            </div>
-            <div class="fp-stat-card">
-                <div class="stat-card-icon">👥</div>
-                <div class="stat-card-content">
-                    <div class="stat-card-label">${_fxnCfg().uniquePartyLabel}</div>
-                    <div class="stat-card-value" id="fpTools-stats-unique-customers">0</div>
-                </div>
-            </div>
-        </div>
 
-        <div class="fp-stats-details">
-            <div class="fp-stat-detail-item">
-                <span class="detail-label">${_fxnCfg().topPartyLabel}</span>
-                <span class="detail-value" id="fpTools-stats-top-customer">-</span>
+            <div class="fp-stats-status-strip${window.fxnStatsCfg ? ' fp-status-cols-3' : ''}">
+                <div class="fp-status-pill fp-status-closed">
+                    <span class="fp-status-pill-ico" aria-hidden="true"><span class="material-symbols-rounded">check_circle</span></span>
+                    <span class="fp-status-pill-label">Закрыто</span>
+                    <span class="fp-status-pill-value" id="fpTools-stats-orders-closed">0</span>
+                </div>
+                <div class="fp-status-pill fp-status-pending">
+                    <span class="fp-status-pill-ico" aria-hidden="true"><span class="material-symbols-rounded">schedule</span></span>
+                    <span class="fp-status-pill-label">В ожидании</span>
+                    <span class="fp-status-pill-value" id="fpTools-stats-orders-pending">0</span>
+                </div>
+                <div class="fp-status-pill fp-status-refund">
+                    <span class="fp-status-pill-ico" aria-hidden="true"><span class="material-symbols-rounded">assignment_return</span></span>
+                    <span class="fp-status-pill-label">${_fxnCfg().refundLabel || 'Возвраты'}</span>
+                    <span class="fp-status-pill-value" id="fpTools-stats-orders-refund">0</span>
+                </div>
+                ${window.fxnStatsCfg ? '' : `
+                <div class="fp-status-pill fp-status-unconf" title="Оплаченные, но ещё не подтверждённые заказы (в реальном времени)">
+                    <span class="fp-status-pill-ico" aria-hidden="true"><span class="material-symbols-rounded">lock</span></span>
+                    <span class="fp-status-pill-label">Неподтверждённые</span>
+                    <span class="fp-status-pill-value" id="fpTools-stats-unconfirmed">-</span>
+                </div>`}
             </div>
-            <div class="fp-stat-detail-item">
-                <span class="detail-label">${_fxnCfg().topDealLabel || "💎 Самая дорогая продажа:"}</span>
-                <span class="detail-value" id="fpTools-stats-top-sale">-</span>
+
+            <div class="fp-stats-dynamics-card" id="fpTools-stats-dynamics">
+                <div class="fp-dyn-head">
+                    <div class="fp-dyn-title-group">
+                        <span class="fp-dyn-icon" aria-hidden="true"><span class="material-symbols-rounded">bar_chart</span></span>
+                        <span class="fp-dyn-title">${_fxnCfg().dynamicsTitle || 'Динамика продаж'}</span>
+                    </div>
+                    <div class="fp-dyn-range-pills" role="group" aria-label="Интервал графика">
+                        <button type="button" class="fp-dyn-pill" data-dyn-days="7" aria-pressed="false">7 дней</button>
+                        <button type="button" class="fp-dyn-pill active" data-dyn-days="30" aria-pressed="true">30 дней</button>
+                        <button type="button" class="fp-dyn-pill" data-dyn-days="90" aria-pressed="false">90 дней</button>
+                    </div>
+                </div>
+                <div class="fp-dyn-chart-wrap" id="fpTools-dyn-chart"></div>
             </div>
-            <div class="fp-stat-detail-item">
-                <span class="detail-label">🔥 Самый популярный товар:</span>
-                <span class="detail-value" id="fpTools-stats-popular-product">-</span>
-            </div>
-            <div class="fp-stat-detail-item">
-                <span class="detail-label">🎮 Самая популярная категория:</span>
-                <span class="detail-value" id="fpTools-stats-popular-category">-</span>
-            </div>
-            <div class="fp-stats-unconf-divider"></div>
-            <div class="fp-stats-expand-row" id="fpTools-stats-expand-btn">
-                <span class="fp-stats-expand-label">Показать ещё</span>
-                <span class="fp-stats-expand-arrow">▾</span>
-            </div>
-            <div class="fp-stats-extra" id="fpTools-stats-extra" style="display:none;">
-                <div class="fp-stat-detail-item">
-                    <span class="detail-label">🔒 Неподтверждённые заказы:</span>
-                    <span class="detail-value" id="fpTools-stats-unconfirmed">-</span>
+
+            <div class="fp-stats-details">
+                <div class="fp-stats-details-grid">
+                    <div class="fp-stat-detail-item">
+                        <span class="material-symbols-rounded fp-detail-ico" aria-hidden="true">star</span>
+                        <span class="detail-label">${_fxnCfg().topPartyLabel}</span>
+                        <span class="detail-value" id="fpTools-stats-top-customer">-</span>
+                    </div>
+                    <div class="fp-stat-detail-item">
+                        <span class="material-symbols-rounded fp-detail-ico" aria-hidden="true">diamond</span>
+                        <span class="detail-label">${_fxnCfg().topDealLabel || "Самая дорогая продажа:"}</span>
+                        <span class="detail-value" id="fpTools-stats-top-sale">-</span>
+                    </div>
+                    <div class="fp-stat-detail-item">
+                        <span class="material-symbols-rounded fp-detail-ico" id="fpTools-stats-popular-product-ico" aria-hidden="true">local_fire_department</span>
+                        <span class="detail-label">Самый популярный товар:</span>
+                        <span class="detail-value" id="fpTools-stats-popular-product">-</span>
+                    </div>
+                    <div class="fp-stat-detail-item">
+                        <span class="material-symbols-rounded fp-detail-ico" aria-hidden="true">sports_esports</span>
+                        <span class="detail-label">Самая популярная категория:</span>
+                        <span class="detail-value" id="fpTools-stats-popular-category">-</span>
+                    </div>
                 </div>
             </div>
-        </div>
         </div>
     </div>
     `;
@@ -274,8 +354,8 @@ function _updateLotDropdown(allOrders) {
             item.subcategory = o.subcategoryName;
         }
         if (o.orderStatus === 'closed' || o.orderStatus === 'paid') {
-            const rate = o.currency === 'USD' ? 90 : o.currency === 'EUR' ? 100 : 1;
-            item.revenueRUB += (o.price || 0) * rate;
+            const targetCur = _fxnEffectiveChartCurrency();
+            item.revenueRUB += _fxnConvertMoney(o.price || 0, o.currency || 'RUB', targetCur);
         }
     }
     _fxnCachedLots = Array.from(lotMap.values()).sort((a, b) => b.count - a.count);
@@ -300,7 +380,7 @@ function _renderLotDropdownList(query = '') {
         html += `
         <div class="fp-lot-item ${allActive}" data-lot-val="__ALL__">
             <div class="fp-lot-item-main">
-                <div class="fp-lot-item-title">🌟 Все лоты / товары</div>
+                <div class="fp-lot-item-title"><span class="material-symbols-rounded fp-lot-all-ico" aria-hidden="true">apps</span> Все лоты / товары</div>
                 <div class="fp-lot-item-sub">Сводная статистика по всему магазину</div>
             </div>
             <div class="fp-lot-item-stats">
@@ -312,9 +392,13 @@ function _renderLotDropdownList(query = '') {
     if (!lots.length) {
         html += `<div class="fp-lot-dropdown-empty">Лоты не найдены</div>`;
     } else {
+        const targetCur = _fxnEffectiveChartCurrency();
+        const curApi = _fxnCur();
         lots.forEach(lot => {
             const isActive = curLot && (curLot.toLowerCase() === lot.title.toLowerCase() || curLot.toLowerCase() === lot.key || _matchesLot(lot.title, curLot)) ? 'active' : '';
-            const revFormatted = Math.round(lot.revenueRUB).toLocaleString('ru-RU') + ' ₽';
+            const revFormatted = curApi
+                ? curApi.format(lot.revenueRUB, targetCur, { compact: true })
+                : (Math.round(lot.revenueRUB).toLocaleString('ru-RU') + ' ₽');
             html += `
             <div class="fp-lot-item ${isActive}" data-lot-val="${_fxnEsc(lot.title)}">
                 <div class="fp-lot-item-main">
@@ -348,13 +432,16 @@ function _renderLotDropdownList(query = '') {
 function _closeLotDropdown() {
     const wrap = document.getElementById('fpTools-lot-combobox-wrap');
     const dd = document.getElementById('fpTools-lot-dropdown');
+    const trig = document.getElementById('fpTools-lot-trigger');
     if (wrap) wrap.classList.remove('open');
     if (dd) dd.style.display = 'none';
+    if (trig) trig.setAttribute('aria-expanded', 'false');
 }
 
 function _toggleLotDropdown() {
     const wrap = document.getElementById('fpTools-lot-combobox-wrap');
     const dd = document.getElementById('fpTools-lot-dropdown');
+    const trig = document.getElementById('fpTools-lot-trigger');
     if (!wrap || !dd) return;
     const isOpen = dd.style.display !== 'none';
     if (isOpen) {
@@ -362,6 +449,7 @@ function _toggleLotDropdown() {
     } else {
         wrap.classList.add('open');
         dd.style.display = 'block';
+        if (trig) trig.setAttribute('aria-expanded', 'true');
         const searchInput = document.getElementById('fpTools-lot-search');
         if (searchInput) {
             searchInput.value = '';
@@ -603,15 +691,24 @@ function parseOrdersFromDocument() {
             const price = pMatch ? parseFloat(pMatch[0]) : 0;
 
             const classList = row.classList;
-            const rowText = row.textContent || '';
+            const statusEl = row.querySelector('.tc-status');
+            const statusText = (statusEl ? statusEl.textContent : row.textContent) || '';
             let orderStatus = 'closed';
-            if (classList.contains('warning') || rowText.includes('Возврат') || rowText.includes('Отменен') || /refund/i.test(rowText)) {
+            if (classList.contains('warning') || statusText.includes('Возврат') || statusText.includes('Отменен') || /refund/i.test(statusText)) {
                 orderStatus = 'refunded';
-            } else if (classList.contains('info') || rowText.includes('Оплачен') || /paid/i.test(rowText)) {
+            } else if (classList.contains('info') || statusText.includes('Оплачен') || /paid/i.test(statusText)) {
                 orderStatus = 'paid';
             }
 
-            const description = row.querySelector('.order-desc div, .tc-desc-text')?.textContent.trim() || '';
+            let description = row.querySelector('.order-desc div:not(.text-muted), .tc-desc-text')?.textContent.trim() || '';
+            if (!description) {
+                const descContainer = row.querySelector('.order-desc, .tc-desc');
+                if (descContainer) {
+                    const clone = descContainer.cloneNode(true);
+                    clone.querySelectorAll('.text-muted').forEach(el => el.remove());
+                    description = clone.textContent.trim();
+                }
+            }
             const subcategoryName = row.querySelector('.text-muted')?.textContent.trim() || '';
             // Извлечение данных покупателя/продавца: строго приоритизируем .media-user-name,
             // чтобы не захватывать статус-индикатор (.media-user-status) и аватарку из .tc-user span
@@ -665,12 +762,34 @@ function parseOrdersFromDocument() {
 }
 window.fxnParseOrdersFromDocument = parseOrdersFromDocument;
 
+function _fxnCur() {
+    return (typeof window !== 'undefined' && window.FoxenCurrency) ? window.FoxenCurrency : null;
+}
+function _fxnDisplayCur() {
+    const c = _fxnCur();
+    return c ? c.getDisplayCurrency() : 'ORIG';
+}
+function _fxnEffectiveChartCurrency() {
+    const d = _fxnDisplayCur();
+    return d !== 'ORIG' ? d : 'RUB';
+}
+function _fxnConvertMoney(amount, fromCur, toCur) {
+    const c = _fxnCur();
+    if (c) return c.convert(amount, fromCur, toCur);
+    const f = String(fromCur || 'RUB').toUpperCase();
+    const t = String(toCur || 'RUB').toUpperCase();
+    if (f === t) return Number(amount) || 0;
+    const toRub = { RUB: 1, USD: 85, EUR: 92 };
+    return ((Number(amount) || 0) * (toRub[f] || 1)) / (toRub[t] || 1);
+}
+
 async function calculateSalesStats(allOrders, startDate, endDate, targetLot = null) {
     const stats = {
         totalOrders: 0, totalClosed: 0, totalPending: 0, totalRefunded: 0,
         totalRevenue: { RUB: 0, USD: 0, EUR: 0 },
         refundedRevenue: { RUB: 0, USD: 0, EUR: 0 },
         averageCheck: { RUB: 0, USD: 0, EUR: 0 },
+        paidAndClosedCount: 0,
         uniqueBuyers: new Set(), mostPopularProduct: "", mostPopularCategory: "",
         mostActiveBuyer: { username: "", id: 0, count: 0 },
         mostExpensiveSale: { price: 0, currency: "RUB", orderId: "" },
@@ -683,8 +802,7 @@ async function calculateSalesStats(allOrders, startDate, endDate, targetLot = nu
     };
     const productCount = new Map(), categoryCount = new Map(), buyerCount = new Map();
     const validCurrencies = new Set(["RUB", "USD", "EUR"]);
-    const exchangeRates = { RUB: 0.011, USD: 1, EUR: 1.08 };
-    const toRUB = { RUB: 1, USD: 90, EUR: 100 };
+    const targetCur = _fxnEffectiveChartCurrency();
 
     // Учитываем глобальные фильтры статусов (общие со статистикой/диаграммами).
     // Дефолт зависит от режима: на покупках возвраты по умолчанию выключены.
@@ -701,6 +819,7 @@ async function calculateSalesStats(allOrders, startDate, endDate, targetLot = nu
     let storeOrdersCount = 0;
     let storeRevenueRUB = 0;
     let lotRevenueRUB = 0;
+    const paidAndClosedByCurrency = { RUB: 0, USD: 0, EUR: 0 };
 
     for (const orderId in allOrders) {
         const order = allOrders[orderId];
@@ -714,8 +833,9 @@ async function calculateSalesStats(allOrders, startDate, endDate, targetLot = nu
             : (rawSt === 'refunded' || rawSt === 'warning' || rawSt.includes('возврат') || rawSt.includes('отмен') || rawSt.includes('refund') || rawSt.includes('cancel')) ? 'refunded'
             : 'closed';
 
-        const rawCur = String(order.currency || '').toUpperCase().trim();
-        const currency = (rawCur === 'USD' || rawCur.includes('USD')) ? 'USD' : (rawCur === 'EUR' || rawCur.includes('EUR')) ? 'EUR' : 'RUB';
+        const rawCur = String(order.currency || 'RUB').toUpperCase().trim();
+        const currency = (rawCur.includes('USD') || rawCur.includes('$')) ? 'USD'
+            : ((rawCur.includes('EUR') || rawCur.includes('€')) ? 'EUR' : 'RUB');
 
         const price = typeof order.price === 'number' ? (isNaN(order.price) ? 0 : order.price)
             : (parseFloat(String(order.price || '0').replace(/[\s\u00A0\u202F]/g, '').replace(',', '.')) || 0);
@@ -723,7 +843,7 @@ async function calculateSalesStats(allOrders, startDate, endDate, targetLot = nu
         if (statusOk(orderStatus)) {
             storeOrdersCount++;
             if (orderStatus === "paid" || orderStatus === "closed") {
-                storeRevenueRUB += price * (toRUB[currency] || 1);
+                storeRevenueRUB += _fxnConvertMoney(price, currency, targetCur);
             }
         }
 
@@ -744,7 +864,9 @@ async function calculateSalesStats(allOrders, startDate, endDate, targetLot = nu
         
         if (orderStatus === "paid" || orderStatus === "closed") {
             stats.totalRevenue[currency] += price;
-            lotRevenueRUB += price * (toRUB[currency] || 1);
+            paidAndClosedByCurrency[currency] = (paidAndClosedByCurrency[currency] || 0) + 1;
+            stats.paidAndClosedCount++;
+            lotRevenueRUB += _fxnConvertMoney(price, currency, targetCur);
         }
 
         if (order.description) {
@@ -766,17 +888,17 @@ async function calculateSalesStats(allOrders, startDate, endDate, targetLot = nu
         else if (orderStatus === "refunded") stats.totalRefunded++;
         
         if (orderStatus === "paid" || orderStatus === "closed") {
-             const saleValueUSD = price * (exchangeRates[currency] || 0);
-             const topSaleValueUSD = stats.mostExpensiveSale.price * (exchangeRates[stats.mostExpensiveSale.currency] || 0);
+             const saleValueUSD = _fxnConvertMoney(price, currency, 'USD');
+             const topSaleValueUSD = _fxnConvertMoney(stats.mostExpensiveSale.price, stats.mostExpensiveSale.currency, 'USD');
              if (saleValueUSD > topSaleValueUSD) {
                  stats.mostExpensiveSale = { price: price, currency: currency, orderId: order.orderId || orderId };
              }
         }
     }
     
-    const paidAndClosedCount = stats.totalClosed + stats.totalPending;
-    if(paidAndClosedCount > 0) {
-        for(const currency of validCurrencies) stats.averageCheck[currency] = stats.totalRevenue[currency] / paidAndClosedCount;
+    for (const currency of validCurrencies) {
+        const curCount = paidAndClosedByCurrency[currency] || 0;
+        stats.averageCheck[currency] = curCount > 0 ? stats.totalRevenue[currency] / curCount : 0;
     }
 
     stats.uniqueBuyers = stats.uniqueBuyers.size;
@@ -801,14 +923,34 @@ async function calculateSalesStats(allOrders, startDate, endDate, targetLot = nu
 
 function formatCurrency(value, currency) {
     if (!value || value === 0) return "";
+    const curApi = _fxnCur();
+    if (curApi) return curApi.format(value, currency);
     const symbolMap = { "RUB": "₽", "USD": "$", "EUR": "€" };
     const roundedValue = Math.round(value * 100) / 100;
     return `${roundedValue} ${symbolMap[currency] || currency}`;
 }
 
-function formatRevenue(revenue) {
-    const parts = [formatCurrency(revenue.RUB, 'RUB'), formatCurrency(revenue.USD, 'USD'), formatCurrency(revenue.EUR, 'EUR')].filter(Boolean);
-    return parts.length ? parts.join(' <span class="balances-delimiter">·</span> ') : "0 ₽ · 0 $ · 0 €";
+function formatRevenue(revenue, opts) {
+    const displayCur = _fxnDisplayCur();
+    const curApi = _fxnCur();
+    const origParts = [formatCurrency(revenue.RUB, 'RUB'), formatCurrency(revenue.USD, 'USD'), formatCurrency(revenue.EUR, 'EUR')].filter(Boolean);
+    const origText = origParts.join(' · ');
+
+    if (displayCur !== 'ORIG' && curApi) {
+        const total = curApi.sumToCurrency(revenue, displayCur);
+        if (!origParts.length || Math.abs(total) < 1e-6) {
+            return `<span class="fp-cur-part">${_fxnEsc(curApi.format(0, displayCur))}</span>`;
+        }
+        const mainText = curApi.format(total, displayCur, { compact: true });
+        const showOrig = !(opts && opts.hideOrigHint) && curApi.hasForeignCurrency(revenue, displayCur);
+        const hintHtml = showOrig
+            ? `<span class="fp-cur-orig-hint" title="Оригинал: ${_fxnEsc(origText)}">≈ ${_fxnEsc(origText)}</span>`
+            : '';
+        return `<span class="fp-cur-part" title="${_fxnEsc(showOrig ? 'Оригинал: ' + origText : '')}">${_fxnEsc(mainText)}</span>${hintHtml}`;
+    }
+
+    const parts = origParts.map(p => `<span class="fp-cur-part">${p}</span>`);
+    return parts.length ? parts.join('<span class="balances-delimiter"> · </span>') : '<span class="fp-cur-part">0 ₽</span>';
 }
 
 // ===== Foxen: красивый оверлей загрузки статистики =====
@@ -867,15 +1009,15 @@ function hideStatsLoading() {
 function _showStatsCollectError(errorMsg) {
     const ordersEl = document.getElementById('fpTools-stats-total-orders');
     if (!ordersEl) return;
-    ordersEl.innerHTML = `<span style="color:#f87171;font-size:12px;">⚠ Ошибка сбора: ${String(errorMsg).slice(0, 120)}</span>`;
+    ordersEl.innerHTML = `<span style="color:#f87171;font-size:12px;">Ошибка сбора: ${String(errorMsg).slice(0, 120)}</span>`;
     // Также показываем уведомление в заголовке контейнера если он есть
     const container = document.querySelector('.foxen-stats-container');
     if (container && !container.querySelector('.fp-stats-error-banner')) {
         const banner = document.createElement('div');
         banner.className = 'fp-stats-error-banner';
         banner.style.cssText = 'display:flex;align-items:center;gap:10px;background:rgba(248,113,113,0.1);border:1px solid rgba(248,113,113,0.3);border-radius:8px;padding:10px 14px;margin-bottom:12px;font-size:13px;color:#f87171;';
-        banner.innerHTML = `<span style="font-size:18px;">⚠️</span><div><strong>Ошибка сбора данных</strong><br><span style="opacity:0.85;font-size:12px;">${String(errorMsg).slice(0, 200)}</span></div>`;
-        const modebar = document.getElementById('fpTools-stats-modebar');
+        banner.innerHTML = `<span class="material-symbols-rounded" aria-hidden="true" style="font-size:20px;flex-shrink:0;">error</span><div><strong>Ошибка сбора данных</strong><br><span style="opacity:0.85;font-size:12px;">${String(errorMsg).slice(0, 200)}</span></div>`;
+        const modebar = document.querySelector('.fp-stats-toolbar') || document.getElementById('fpTools-stats-modebar');
         if (modebar) modebar.before(banner);
     }
 }
@@ -899,11 +1041,50 @@ async function displaySalesStats() {
                 foxenSalesData[o.orderId] = o;
                 toSave.push(o);
                 hasNew = true;
-            } else if ((!existing.buyerUsername || existing.buyerUsername === '-') && o.buyerUsername && o.buyerUsername !== '-') {
-                existing.buyerUsername = o.buyerUsername;
-                if (!existing.buyerId && o.buyerId) existing.buyerId = o.buyerId;
-                toSave.push(existing);
-                hasNew = true;
+            } else {
+                let changed = false;
+                const merged = { ...existing };
+                if (o.orderStatus && o.orderStatus !== existing.orderStatus) {
+                    merged.orderStatus = o.orderStatus;
+                    changed = true;
+                }
+                if (typeof o.price === 'number' && !Number.isNaN(o.price) && o.price !== existing.price) {
+                    merged.price = o.price;
+                    changed = true;
+                }
+                if (o.currency && o.currency !== existing.currency) {
+                    merged.currency = o.currency;
+                    changed = true;
+                }
+                if (o.orderDate && o.orderDate > 0 && o.orderDate !== existing.orderDate) {
+                    merged.orderDate = o.orderDate;
+                    changed = true;
+                }
+                if (o.orderDateText && o.orderDateText !== existing.orderDateText) {
+                    merged.orderDateText = o.orderDateText;
+                    changed = true;
+                }
+                if (o.description && o.description !== existing.description) {
+                    merged.description = o.description;
+                    changed = true;
+                }
+                if (o.subcategoryName && o.subcategoryName !== existing.subcategoryName) {
+                    merged.subcategoryName = o.subcategoryName;
+                    changed = true;
+                }
+                if (o.buyerUsername && o.buyerUsername !== '-' && o.buyerUsername !== existing.buyerUsername) {
+                    merged.buyerUsername = o.buyerUsername;
+                    changed = true;
+                }
+                if (o.buyerId && o.buyerId !== existing.buyerId) {
+                    merged.buyerId = o.buyerId;
+                    changed = true;
+                }
+                if (changed) {
+                    foxenSalesData[o.orderId] = merged;
+                    toSave.push(merged);
+                    hasNew = true;
+                }
             }
         }
         if (hasNew && toSave.length > 0) {
@@ -959,9 +1140,12 @@ async function displaySalesStats() {
         case "24h": startDate = nowMs - oneDay; break;
         case "7d": startDate = nowMs - 7 * oneDay; break;
         case "30d": startDate = nowMs - 30 * oneDay; break;
+        case "90d": startDate = nowMs - 90 * oneDay; break;
         case "365d": startDate = nowMs - 365 * oneDay; break;
         case "all": default: startDate = null; endDate = null; break;
     }
+
+    _syncPeriodPills(period);
 
     window._fxnOrdersMap = foxenSalesData;
     _updateLotDropdown(foxenSalesData);
@@ -1055,36 +1239,61 @@ async function displaySalesStats() {
             totalOrdersEl.innerHTML = `0 <span style="font-size:11px;opacity:0.55;font-weight:400;">(в базе ${totalKeys.toLocaleString('ru-RU')} — смените период)</span>`;
         }
     }
+    const displayCur = _fxnDisplayCur();
+    const curApi = _fxnCur();
     document.getElementById("fpTools-stats-total-revenue").innerHTML = formatRevenue(stats.totalRevenue);
-    document.getElementById("fpTools-stats-average-sale-price").innerHTML = formatRevenue(stats.averageCheck);
+    const avgEl = document.getElementById("fpTools-stats-average-sale-price");
+    if (avgEl) {
+        if (displayCur !== 'ORIG' && curApi) {
+            const totalConv = curApi.sumToCurrency(stats.totalRevenue, displayCur);
+            const avgConv = stats.paidAndClosedCount > 0 ? totalConv / stats.paidAndClosedCount : 0;
+            avgEl.innerHTML = `<span class="fp-cur-part">${_fxnEsc(curApi.format(avgConv, displayCur, { compact: true }))}</span>`;
+        } else {
+            avgEl.innerHTML = formatRevenue(stats.averageCheck);
+        }
+    }
     document.getElementById("fpTools-stats-orders-closed").textContent = stats.totalClosed;
     document.getElementById("fpTools-stats-orders-pending").textContent = stats.totalPending;
     if (window.fxnStatsCfg) {
         // Покупки: в карточке возвратов показываем СУММУ вернувшихся денег
         // (она не входит в «Всего потрачено»), а не просто число заказов.
-        document.getElementById("fpTools-stats-orders-refund").innerHTML = formatRevenue(stats.refundedRevenue);
+        document.getElementById("fpTools-stats-orders-refund").innerHTML = formatRevenue(stats.refundedRevenue, { hideOrigHint: true });
     } else {
         document.getElementById("fpTools-stats-orders-refund").textContent = stats.totalRefunded;
     }
     document.getElementById("fpTools-stats-unique-customers").textContent = stats.uniqueBuyers;
     document.getElementById("fpTools-stats-top-customer").textContent = stats.mostActiveBuyer.username || "-";
     document.getElementById("fpTools-stats-top-customer").onclick = () => { if(stats.mostActiveBuyer.id) window.open(`https://funpay.com/users/${stats.mostActiveBuyer.id}/`); };
-    document.getElementById("fpTools-stats-top-sale").textContent = formatCurrency(stats.mostExpensiveSale.price, stats.mostExpensiveSale.currency) || "-";
-    document.getElementById("fpTools-stats-top-sale").onclick = () => { if(stats.mostExpensiveSale.orderId) window.open(`https://funpay.com/orders/${stats.mostExpensiveSale.orderId}/`); };
+    const topSaleEl = document.getElementById("fpTools-stats-top-sale");
+    if (topSaleEl) {
+        const origTopSale = formatCurrency(stats.mostExpensiveSale.price, stats.mostExpensiveSale.currency) || "-";
+        if (stats.mostExpensiveSale.price > 0 && displayCur !== 'ORIG' && curApi && curApi.normalize(stats.mostExpensiveSale.currency) !== displayCur) {
+            const convTop = curApi.convert(stats.mostExpensiveSale.price, stats.mostExpensiveSale.currency, displayCur);
+            topSaleEl.textContent = curApi.format(convTop, displayCur, { compact: true });
+            topSaleEl.title = `Оригинал: ${origTopSale}`;
+        } else {
+            topSaleEl.textContent = origTopSale;
+            topSaleEl.title = '';
+        }
+        topSaleEl.onclick = () => { if(stats.mostExpensiveSale.orderId) window.open(`https://funpay.com/orders/${stats.mostExpensiveSale.orderId}/`); };
+    }
 
     // Популярный товар / успешность лота
     const popProdEl = document.getElementById("fpTools-stats-popular-product");
     const popProdItem = popProdEl?.closest('.fp-stat-detail-item');
     const popProdLabel = popProdItem?.querySelector('.detail-label');
+    const popProdIco = document.getElementById("fpTools-stats-popular-product-ico");
     if (popProdEl) {
         if (selectedLot) {
-            if (popProdLabel) popProdLabel.textContent = "🛡 Успешность сделок лота:";
-            popProdEl.innerHTML = `<span style="color:#10b981;font-weight:700;">✓ ${stats.successRate.toFixed(1)}% успешно</span> (${stats.totalClosed} из ${stats.totalClosed + stats.totalRefunded})`;
+            if (popProdIco) popProdIco.textContent = "verified_user";
+            if (popProdLabel) popProdLabel.textContent = "Успешность сделок лота:";
+            popProdEl.innerHTML = `<span style="color:#10b981;font-weight:700;">${stats.successRate.toFixed(1)}% успешно</span> (${stats.totalClosed} из ${stats.totalClosed + stats.totalRefunded})`;
             popProdEl.onclick = null;
             popProdEl.style.cursor = 'default';
             popProdEl.style.color = '';
         } else {
-            if (popProdLabel) popProdLabel.textContent = "🔥 Самый популярный товар:";
+            if (popProdIco) popProdIco.textContent = "local_fire_department";
+            if (popProdLabel) popProdLabel.textContent = "Самый популярный товар:";
             popProdEl.textContent = stats.mostPopularProduct || "-";
             if (stats.mostPopularProduct && stats.mostPopularProduct !== '-') {
                 popProdEl.title = `Кликните, чтобы посмотреть аналитику только по лоту «${stats.mostPopularProduct}»`;
@@ -1100,6 +1309,42 @@ async function displaySalesStats() {
     }
     document.getElementById("fpTools-stats-popular-category").textContent = stats.mostPopularCategory || "-";
 
+    // Тренды относительно предыдущего аналогичного периода
+    let prevStart = null, prevEnd = null;
+    if (startDate != null) {
+        const winEnd = endDate != null ? endDate : nowMs;
+        const span = Math.max(oneDay, winEnd - startDate);
+        prevEnd = startDate;
+        prevStart = startDate - span;
+    }
+    if (prevStart != null && prevEnd != null) {
+        const prevStats = await calculateSalesStats(foxenSalesData, prevStart, prevEnd, selectedLot);
+        const curRev = _fxnConvertMoney(stats.totalRevenue.RUB, 'RUB', 'USD') + _fxnConvertMoney(stats.totalRevenue.USD, 'USD', 'USD') + _fxnConvertMoney(stats.totalRevenue.EUR, 'EUR', 'USD');
+        const prvRev = _fxnConvertMoney(prevStats.totalRevenue.RUB, 'RUB', 'USD') + _fxnConvertMoney(prevStats.totalRevenue.USD, 'USD', 'USD') + _fxnConvertMoney(prevStats.totalRevenue.EUR, 'EUR', 'USD');
+        const curPaidCnt = stats.totalClosed + stats.totalPending;
+        const prvPaidCnt = prevStats.totalClosed + prevStats.totalPending;
+        const curAvg = curPaidCnt > 0 ? curRev / curPaidCnt : 0;
+        const prvAvg = prvPaidCnt > 0 ? prvRev / prvPaidCnt : 0;
+        _renderTrendBadge(document.getElementById("fpTools-trend-revenue"), curRev, prvRev);
+        _renderTrendBadge(document.getElementById("fpTools-trend-orders"), stats.totalOrders, prevStats.totalOrders);
+        _renderTrendBadge(document.getElementById("fpTools-trend-avg"), curAvg, prvAvg);
+        _renderTrendBadge(document.getElementById("fpTools-trend-buyers"), stats.uniqueBuyers, prevStats.uniqueBuyers);
+    } else {
+        ["fpTools-trend-revenue", "fpTools-trend-orders", "fpTools-trend-avg", "fpTools-trend-buyers"].forEach(id => {
+            const el = document.getElementById(id);
+            if (el) { el.textContent = ''; el.className = 'fp-stat-trend'; }
+        });
+    }
+
+    // Мини-спарклайны и встроенный график «Динамика продаж»
+    const dynDays = _getDynDays(period);
+    const sparkSeries = _buildDailySeries(foxenSalesData, Math.min(dynDays, 30), selectedLot);
+    _renderMiniSparkline(document.getElementById("fpTools-spark-revenue"), sparkSeries.map(d => d.revenueRUB), "rev");
+    _renderMiniSparkline(document.getElementById("fpTools-spark-orders"), sparkSeries.map(d => d.ordersCount), "ord");
+    _renderMiniSparkline(document.getElementById("fpTools-spark-avg"), sparkSeries.map(d => d.avgRUB), "avg");
+    _renderMiniSparkline(document.getElementById("fpTools-spark-buyers"), sparkSeries.map(d => d.buyersCount), "buy");
+    _renderDynamicsChart(foxenSalesData, dynDays, selectedLot);
+
     // Fetch unconfirmed (pending) balance from live trade page
     // FIX: Always fetch status=paid specifically (ignores the period filter - unconfirmed is always real-time)
     const unconfEl = document.getElementById("fpTools-stats-unconfirmed");
@@ -1114,13 +1359,22 @@ async function displaySalesStats() {
                 );
                 if (result) {
                     const sym = result.currency === 'USD' ? '$' : result.currency === 'EUR' ? '€' : '₽';
-                    unconfEl.textContent = result.count > 0
-                        ? `${result.total.toLocaleString('ru')} ${sym} (${result.count} шт.)`
-                        : '0 ' + sym;
-                    // Style: highlight if there's money waiting
+                    const origText = `${result.total.toLocaleString('ru')} ${sym}`;
                     if (result.count > 0) {
+                        if (displayCur !== 'ORIG' && curApi && curApi.normalize(result.currency) !== displayCur) {
+                            const convUnconf = curApi.convert(result.total, result.currency, displayCur);
+                            unconfEl.textContent = `${curApi.format(convUnconf, displayCur, { compact: true })} (${result.count} шт.)`;
+                            unconfEl.title = `Оплаченные, но ещё не подтверждённые (оригинал: ${origText})`;
+                        } else {
+                            unconfEl.textContent = `${origText} (${result.count} шт.)`;
+                            unconfEl.title = '';
+                        }
                         unconfEl.style.color = '#ffa000';
                         unconfEl.style.fontWeight = '700';
+                    } else {
+                        const zeroCur = displayCur !== 'ORIG' && curApi ? curApi.getSymbol(displayCur) : sym;
+                        unconfEl.textContent = '0 ' + zeroCur;
+                        unconfEl.title = '';
                     }
                 }
             }
@@ -1150,16 +1404,19 @@ async function _maybeShowInaccuracyBanner(allOrders) {
     const now = Date.now();
 
     // суммы за 30 дней и за всё время (closed+paid, по всем валютам в рублёвом эквиваленте)
-    const rate = { RUB: 1, USD: 90, EUR: 98 };
     let sum30 = 0, sumAll = 0, oldest = Infinity;
     for (const id of ids) {
         const o = allOrders[id];
         if (!o) continue;
-        if (typeof o.orderDate === 'number') oldest = Math.min(oldest, o.orderDate);
+        const ts = normalizeOrderTimestamp(o);
+        if (ts > 0) oldest = Math.min(oldest, ts);
         if (o.orderStatus === 'closed' || o.orderStatus === 'paid') {
-            const v = (o.price || 0) * (rate[o.currency] || 0);
+            const rawCur = String(o.currency || 'RUB').toUpperCase().trim();
+            const cur = (rawCur.includes('USD') || rawCur.includes('$')) ? 'USD'
+                : ((rawCur.includes('EUR') || rawCur.includes('€')) ? 'EUR' : 'RUB');
+            const v = _fxnConvertMoney(o.price || 0, cur, 'RUB');
             sumAll += v;
-            if (o.orderDate >= now - 30 * oneDay) sum30 += v;
+            if (ts >= now - 30 * oneDay) sum30 += v;
         }
     }
 
@@ -1198,8 +1455,9 @@ async function _maybeShowInaccuracyBanner(allOrders) {
     });
     banner.querySelector('#fxn-stats-banner-rebuild').addEventListener('click', async () => {
         banner.querySelector('#fxn-stats-banner-rebuild').textContent = 'Сбор...';
-        try { await (typeof browser !== 'undefined' ? browser : chrome).runtime.sendMessage({ action: 'resetSalesStorage' }); } catch (_) {}
-        try { chrome.runtime.sendMessage({ action: 'updateSales' }); } catch (_) {}
+        showStatsLoading({ sub: 'Пересобираем историю заказов с FunPay…' });
+        try { await (typeof browser !== 'undefined' ? browser : chrome).runtime.sendMessage({ action: _fxnCfg().resetAction }); } catch (_) {}
+        try { chrome.runtime.sendMessage({ action: _fxnCfg().updateAction }); } catch (_) {}
     });
 }
 
@@ -1261,8 +1519,7 @@ function _showStatsAccuracyPopup(lastUpd, ordersCount, updateBtn) {
     box.querySelector('#fxn-acc-rebuild').addEventListener('click', async () => {
         close();
         if (updateBtn && chrome.runtime?.id) {
-            updateBtn.disabled = true;
-            updateBtn.textContent = "Обновление...";
+            _setResetBtnState(updateBtn, true);
             showStatsLoading({ sub: 'Пересобираем историю заказов с FunPay…' });
             await (typeof browser !== 'undefined' ? browser : chrome).runtime.sendMessage({ action: _fxnCfg().resetAction });
             await (typeof browser !== 'undefined' ? browser : chrome).runtime.sendMessage({ action: _fxnCfg().updateAction });
@@ -1270,10 +1527,462 @@ function _showStatsAccuracyPopup(lastUpd, ordersCount, updateBtn) {
     });
 }
 
+let _fxnDynDaysOverride = null;
+const _FXN_MONTHS_SHORT = ['янв', 'фев', 'мар', 'апр', 'май', 'июн', 'июл', 'авг', 'сен', 'окт', 'ноя', 'дек'];
+const _FXN_CUR_SYM = { RUB: '₽', USD: '$', EUR: '€' };
+
+function _getDynDays(period) {
+    if (_fxnDynDaysOverride) return _fxnDynDaysOverride;
+    if (period === 'today' || period === 'yesterday' || period === '24h' || period === '7d') return 7;
+    if (period === '90d' || period === '365d' || period === 'all') return 90;
+    return 30;
+}
+
+function _syncPeriodPills(activePeriod) {
+    const quick = new Set(['7d', '30d', 'all']);
+    document.querySelectorAll('.fp-period-pill').forEach(btn => {
+        const isActive = btn.dataset.period === activePeriod;
+        btn.classList.toggle('active', isActive);
+        btn.setAttribute('aria-pressed', isActive ? 'true' : 'false');
+    });
+    const sel = document.getElementById('fpTools-stats-period');
+    if (sel) sel.classList.toggle('has-custom', !quick.has(activePeriod));
+}
+
+function _syncDynPills(days) {
+    document.querySelectorAll('.fp-dyn-pill').forEach(btn => {
+        const isActive = Number(btn.dataset.dynDays) === Number(days);
+        btn.classList.toggle('active', isActive);
+        btn.setAttribute('aria-pressed', isActive ? 'true' : 'false');
+    });
+}
+
+function _buildDailySeries(allOrders, daysCount, targetLot) {
+    const ONE_DAY = 24 * 3600 * 1000;
+    const MSK_OFFSET = 3 * 3600 * 1000;
+    const chartCur = _fxnEffectiveChartCurrency();
+    const _purchases = !!(window.fxnStatsCfg);
+    let flt = { stClosed: true, stPaid: true, stRefunded: !_purchases };
+    try { if (typeof window.fxnGetStatsFilters === 'function') flt = window.fxnGetStatsFilters(); } catch (_) {}
+
+    const mskNow = Date.now() + MSK_OFFSET;
+    const mskToday = Math.floor(mskNow / ONE_DAY) * ONE_DAY;
+    const buckets = [];
+    const byKey = new Map();
+
+    for (let i = daysCount - 1; i >= 0; i--) {
+        const d = new Date(mskToday - i * ONE_DAY);
+        const key = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`;
+        const label = `${d.getUTCDate()} ${_FXN_MONTHS_SHORT[d.getUTCMonth()]}`;
+        const item = {
+            dayKey: key,
+            label,
+            revenueRUB: 0,
+            revenueByCur: { RUB: 0, USD: 0, EUR: 0 },
+            ordersCount: 0,
+            paidCount: 0,
+            avgRUB: 0,
+            buyersSet: new Set(),
+            buyersCount: 0
+        };
+        buckets.push(item);
+        byKey.set(key, item);
+    }
+
+    for (const orderId in allOrders) {
+        const o = allOrders[orderId];
+        if (!o) continue;
+        if (targetLot && !_matchesLot(o.description, targetLot)) continue;
+        const ts = normalizeOrderTimestamp(o);
+        if (!ts) continue;
+        const md = new Date(ts + MSK_OFFSET);
+        const key = `${md.getUTCFullYear()}-${String(md.getUTCMonth() + 1).padStart(2, '0')}-${String(md.getUTCDate()).padStart(2, '0')}`;
+        const bucket = byKey.get(key);
+        if (!bucket) continue;
+
+        const rawSt = String(o.orderStatus || o.status || '').toLowerCase().trim();
+        const st = (rawSt === 'paid' || rawSt === 'info' || rawSt.includes('оплач') || rawSt.includes('в работе') || rawSt.includes('pending')) ? 'paid'
+            : (rawSt === 'refunded' || rawSt === 'warning' || rawSt.includes('возврат') || rawSt.includes('отмен') || rawSt.includes('refund') || rawSt.includes('cancel')) ? 'refunded'
+            : 'closed';
+        if (st === 'refunded' && flt.stRefunded === false) continue;
+        if (st === 'paid' && flt.stPaid === false) continue;
+        if (st === 'closed' && flt.stClosed === false) continue;
+
+        const rawCur = String(o.currency || 'RUB').toUpperCase().trim();
+        const cur = (rawCur.includes('USD') || rawCur.includes('$')) ? 'USD'
+            : ((rawCur.includes('EUR') || rawCur.includes('€')) ? 'EUR' : 'RUB');
+        const price = typeof o.price === 'number' ? (isNaN(o.price) ? 0 : o.price)
+            : (parseFloat(String(o.price || '0').replace(/[\s\u00A0\u202F]/g, '').replace(',', '.')) || 0);
+
+        bucket.ordersCount++;
+        if (o.buyerId || o.buyerUsername) bucket.buyersSet.add(o.buyerId || o.buyerUsername);
+        if (st === 'closed' || st === 'paid') {
+            bucket.paidCount++;
+            bucket.revenueByCur[cur] += price;
+            bucket.revenueRUB += _fxnConvertMoney(price, cur, chartCur);
+        }
+    }
+
+    for (const b of buckets) {
+        b.avgRUB = b.paidCount > 0 ? b.revenueRUB / b.paidCount : 0;
+        b.buyersCount = b.buyersSet.size;
+        delete b.buyersSet;
+    }
+    return buckets;
+}
+
+function _smoothSvgPath(pts, minY = -Infinity, maxY = Infinity) {
+    if (!pts.length) return '';
+    if (pts.length === 1) return `M ${pts[0].x.toFixed(1)} ${pts[0].y.toFixed(1)}`;
+    const clampY = (y) => Math.max(minY, Math.min(maxY, y));
+    let d = `M ${pts[0].x.toFixed(1)} ${pts[0].y.toFixed(1)}`;
+    for (let i = 0; i < pts.length - 1; i++) {
+        const p0 = pts[i - 1] || pts[i];
+        const p1 = pts[i];
+        const p2 = pts[i + 1];
+        const p3 = pts[i + 2] || p2;
+        const cp1x = p1.x + (p2.x - p0.x) / 6;
+        const cp1y = clampY(p1.y + (p2.y - p0.y) / 6);
+        const cp2x = p2.x - (p3.x - p1.x) / 6;
+        const cp2y = clampY(p2.y - (p3.y - p1.y) / 6);
+        d += ` C ${cp1x.toFixed(1)} ${cp1y.toFixed(1)}, ${cp2x.toFixed(1)} ${cp2y.toFixed(1)}, ${p2.x.toFixed(1)} ${p2.y.toFixed(1)}`;
+    }
+    return d;
+}
+
+function _renderTrendBadge(el, cur, prev) {
+    if (!el) return;
+    if (!prev || prev <= 0) {
+        el.textContent = '';
+        el.className = 'fp-stat-trend';
+        return;
+    }
+    const pct = ((cur - prev) / prev) * 100;
+    const rounded = Math.round(pct);
+    if (Math.abs(rounded) === 0 && cur === prev) {
+        el.textContent = '';
+        el.className = 'fp-stat-trend';
+        return;
+    }
+    const up = pct >= 0;
+    el.className = `fp-stat-trend ${up ? 'is-up' : 'is-down'}`;
+    el.textContent = `${up ? '↑ +' : '↓ '}${rounded}%`;
+}
+
+function _renderMiniSparkline(container, values, idSuffix) {
+    if (!container) return;
+    const arr = (values && values.length >= 2) ? values : [0, 0];
+    const maxV = Math.max(...arr, 1);
+    const W = 90, H = 30, PAD = 2;
+    const pts = arr.map((v, i) => ({
+        x: PAD + (i / (arr.length - 1)) * (W - PAD * 2),
+        y: (H - PAD) - (Math.max(0, v) / maxV) * (H - PAD * 2)
+    }));
+    const lineD = _smoothSvgPath(pts, PAD, H - PAD);
+    const areaD = `${lineD} L ${(W - PAD).toFixed(1)} ${H} L ${PAD} ${H} Z`;
+    const gid = `fxnSparkGrad_${idSuffix}`;
+    container.innerHTML = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true">
+        <defs>
+            <linearGradient id="${gid}" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" style="stop-color:var(--fxn-accent,#c026d3);stop-opacity:0.26"/>
+                <stop offset="100%" style="stop-color:var(--fxn-accent,#c026d3);stop-opacity:0"/>
+            </linearGradient>
+        </defs>
+        <path d="${areaD}" fill="url(#${gid})"/>
+        <path d="${lineD}" fill="none" style="stroke:var(--fxn-accent,#c026d3)" stroke-width="1.6" stroke-linecap="round"/>
+    </svg>`;
+}
+
+function _formatShortAxis(val) {
+    const chartCur = _fxnEffectiveChartCurrency();
+    const curApi = _fxnCur();
+    if (curApi) return curApi.formatShortAxis(val, chartCur);
+    if (val >= 1000) {
+        const k = val / 1000;
+        return (k >= 10 || Number.isInteger(k) ? k.toFixed(0) : k.toFixed(1)) + 'k ₽';
+    }
+    return Math.round(val) + ' ₽';
+}
+
+function _formatDayCallout(bucket) {
+    const displayCur = _fxnDisplayCur();
+    const curApi = _fxnCur();
+    if (displayCur !== 'ORIG' && curApi) {
+        const total = curApi.sumToCurrency(bucket.revenueByCur, displayCur);
+        return curApi.format(total, displayCur, { compact: true });
+    }
+    const parts = [];
+    for (const cur of ['RUB', 'USD', 'EUR']) {
+        const v = bucket.revenueByCur[cur] || 0;
+        if (v > 0) {
+            const digits = Number.isInteger(v) ? 0 : 2;
+            parts.push(`${v.toLocaleString('ru-RU', { minimumFractionDigits: digits, maximumFractionDigits: 2 })} ${_FXN_CUR_SYM[cur]}`);
+        }
+    }
+    return parts.length ? parts.join(' · ') : '0 ₽';
+}
+
+function _renderDynamicsChart(allOrders, daysCount, targetLot) {
+    const wrap = document.getElementById('fpTools-dyn-chart');
+    if (!wrap) return;
+    _syncDynPills(daysCount);
+
+    const series = _buildDailySeries(allOrders, daysCount, targetLot);
+    const W = Math.max(520, Math.round(wrap.clientWidth || 820));
+    const H = 200;
+    const PAD = { t: 28, r: 22, b: 30, l: 58 };
+    const cw = W - PAD.l - PAD.r;
+    const ch = H - PAD.t - PAD.b;
+
+    const rawMax = Math.max(...series.map(d => d.revenueRUB), 0);
+    const ticks = 3;
+    const _niceStep = (raw) => {
+        if (raw <= 0) return 50;
+        const pow = Math.pow(10, Math.floor(Math.log10(raw)));
+        const frac = raw / pow;
+        const nice = frac <= 1 ? 1 : (frac <= 2 ? 2 : (frac <= 2.5 ? 2.5 : (frac <= 5 ? 5 : 10)));
+        return nice * pow;
+    };
+    const tickStep = rawMax > 0 ? _niceStep((rawMax * 1.15) / ticks) : 50;
+    const maxV = tickStep * ticks;
+
+    const baseY = PAD.t + ch;
+    const pts = series.map((b, i) => ({
+        x: PAD.l + (series.length > 1 ? (i / (series.length - 1)) * cw : cw / 2),
+        y: baseY - (Math.max(0, b.revenueRUB) / maxV) * ch,
+        bucket: b
+    }));
+
+    const lineD = _smoothSvgPath(pts, PAD.t, baseY);
+    const areaD = `${lineD} L ${pts[pts.length - 1].x.toFixed(1)} ${baseY} L ${pts[0].x.toFixed(1)} ${baseY} Z`;
+
+    let gridSvg = '';
+    for (let i = 0; i <= ticks; i++) {
+        const val = tickStep * i;
+        const y = baseY - (val / maxV) * ch;
+        gridSvg += `<line x1="${PAD.l}" y1="${y.toFixed(1)}" x2="${W - PAD.r}" y2="${y.toFixed(1)}" class="fp-dyn-gridline"/>`;
+        gridSvg += `<text x="${PAD.l - 10}" y="${(y + 4).toFixed(1)}" text-anchor="end" class="fp-dyn-axis-label">${_formatShortAxis(val)}</text>`;
+    }
+
+    const step = daysCount <= 7 ? 1 : (daysCount <= 30 ? 4 : 12);
+    let xLabelsSvg = '';
+    pts.forEach((p, idx) => {
+        if (idx === 0 || idx === pts.length - 1 || idx % step === 0) {
+            if (idx !== pts.length - 1 && (pts.length - 1 - idx) < step * 0.55) return;
+            const anchor = idx === 0 ? 'start' : (idx === pts.length - 1 ? 'end' : 'middle');
+            xLabelsSvg += `<text x="${p.x.toFixed(1)}" y="${H - 8}" text-anchor="${anchor}" class="fp-dyn-axis-label">${_fxnEsc(p.bucket.label)}</text>`;
+        }
+    });
+
+    let activeIdx = pts.length - 1;
+    for (let i = pts.length - 1; i >= 0; i--) {
+        if (pts[i].bucket.revenueRUB > 0) { activeIdx = i; break; }
+    }
+    const ap = pts[activeIdx];
+    const hasAnyData = rawMax > 0;
+
+    wrap.classList.remove('is-hovering');
+    wrap.innerHTML = `
+        <svg class="fp-dyn-svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="График динамики продаж">
+            <defs>
+                <linearGradient id="fxnDynAreaGrad" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" style="stop-color:var(--fxn-accent,#c026d3);stop-opacity:0.28"/>
+                    <stop offset="100%" style="stop-color:var(--fxn-accent,#c026d3);stop-opacity:0.01"/>
+                </linearGradient>
+            </defs>
+            ${gridSvg}
+            <path d="${areaD}" fill="url(#fxnDynAreaGrad)"/>
+            <path d="${lineD}" fill="none" class="fp-dyn-line"/>
+            ${xLabelsSvg}
+            <line id="fxnDynCross" x1="${ap.x.toFixed(1)}" y1="${PAD.t}" x2="${ap.x.toFixed(1)}" y2="${baseY}" class="fp-dyn-cross"/>
+            <circle id="fxnDynDotGlow" cx="${ap.x.toFixed(1)}" cy="${ap.y.toFixed(1)}" r="9" class="fp-dyn-dot-glow"/>
+            <circle id="fxnDynDot" cx="${ap.x.toFixed(1)}" cy="${ap.y.toFixed(1)}" r="4.5" class="fp-dyn-dot"/>
+        </svg>
+        <div class="fp-dyn-callout" id="fxnDynCallout">
+            <div class="fp-dyn-callout-val">${_fxnEsc(_formatDayCallout(ap.bucket))}</div>
+            <div class="fp-dyn-callout-sub">${_fxnEsc(ap.bucket.label)} · ${ap.bucket.ordersCount} зак.</div>
+        </div>
+        ${hasAnyData ? '' : '<div class="fp-dyn-empty">За этот интервал продаж нет</div>'}
+    `;
+
+    const svg = wrap.querySelector('.fp-dyn-svg');
+    const cross = wrap.querySelector('#fxnDynCross');
+    const dot = wrap.querySelector('#fxnDynDot');
+    const dotGlow = wrap.querySelector('#fxnDynDotGlow');
+    const callout = wrap.querySelector('#fxnDynCallout');
+
+    const svgToWrapPx = (sx, sy) => {
+        const wrapRect = wrap.getBoundingClientRect();
+        if (svg && typeof svg.getScreenCTM === 'function' && typeof DOMPoint === 'function') {
+            const ctm = svg.getScreenCTM();
+            if (ctm) {
+                const screenPt = new DOMPoint(sx, sy).matrixTransform(ctm);
+                return { x: screenPt.x - wrapRect.left, y: screenPt.y - wrapRect.top, w: wrapRect.width };
+            }
+        }
+        const rect = svg ? svg.getBoundingClientRect() : wrapRect;
+        return {
+            x: (rect.left - wrapRect.left) + (sx / W) * rect.width,
+            y: (rect.top - wrapRect.top) + (sy / H) * rect.height,
+            w: wrapRect.width
+        };
+    };
+
+    const clientToSvgX = (clientX, clientY) => {
+        if (svg && typeof svg.getScreenCTM === 'function' && typeof DOMPoint === 'function') {
+            const ctm = svg.getScreenCTM();
+            if (ctm) {
+                return new DOMPoint(clientX, clientY).matrixTransform(ctm.inverse()).x;
+            }
+        }
+        const rect = svg.getBoundingClientRect();
+        return rect.width ? ((clientX - rect.left) / rect.width) * W : 0;
+    };
+
+    const placeAt = (idx) => {
+        const p = pts[idx];
+        if (!p || !svg || !callout) return;
+        activeIdx = idx;
+        cross.setAttribute('x1', p.x.toFixed(1));
+        cross.setAttribute('x2', p.x.toFixed(1));
+        dot.setAttribute('cx', p.x.toFixed(1));
+        dot.setAttribute('cy', p.y.toFixed(1));
+        dotGlow.setAttribute('cx', p.x.toFixed(1));
+        dotGlow.setAttribute('cy', p.y.toFixed(1));
+        callout.querySelector('.fp-dyn-callout-val').textContent = _formatDayCallout(p.bucket);
+        callout.querySelector('.fp-dyn-callout-sub').textContent = `${p.bucket.label} · ${p.bucket.ordersCount} зак.`;
+
+        const pos = svgToWrapPx(p.x, p.y);
+        const halfW = (callout.offsetWidth || 96) / 2 + 6;
+        const clampedX = Math.max(halfW, Math.min(Math.max(halfW, pos.w - halfW), pos.x));
+        callout.style.left = `${clampedX.toFixed(1)}px`;
+        callout.style.top = `${Math.max(4, pos.y - 12).toFixed(1)}px`;
+    };
+    placeAt(activeIdx);
+
+    if (svg) {
+        svg.addEventListener('pointerenter', () => {
+            wrap.classList.add('is-hovering');
+        });
+        svg.addEventListener('pointermove', (e) => {
+            wrap.classList.add('is-hovering');
+            const svgX = clientToSvgX(e.clientX, e.clientY);
+            let best = 0, bestDist = Infinity;
+            for (let i = 0; i < pts.length; i++) {
+                const dist = Math.abs(pts[i].x - svgX);
+                if (dist < bestDist) { bestDist = dist; best = i; }
+            }
+            placeAt(best);
+        });
+        svg.addEventListener('pointerleave', () => {
+            wrap.classList.remove('is-hovering');
+        });
+        svg.style.cursor = 'pointer';
+        svg.addEventListener('click', () => {
+            const p = pts[activeIdx];
+            if (p && p.bucket && p.bucket.ordersCount > 0 && typeof window.fxnShowDayOrders === 'function') {
+                window.fxnShowDayOrders(p.bucket.dayKey);
+            }
+        });
+    }
+}
+
+function _enhanceFunPayOrdersFilterBar() {
+    const contentRoot = document.getElementById('content') || document.querySelector('.wrapper-content') || document.body;
+    if (!contentRoot) return;
+
+    const forms = Array.from(contentRoot.querySelectorAll('form'));
+    const filterForm = forms.find(f =>
+        !f.closest('.foxen-stats-container') &&
+        f.querySelector('input[name="id"], input[name="buyer"], input[name="seller"], select[name="state"], select[name="game"]')
+    );
+    if (!filterForm || filterForm.dataset.fxnFilterEnhanced) return;
+    filterForm.dataset.fxnFilterEnhanced = '1';
+    filterForm.classList.add('fxn-fp-order-filter');
+
+    // Переносим нативную кнопку «Выгрузить» FunPay рядом с «Показать»
+    const candidates = Array.from(contentRoot.querySelectorAll('a, button'));
+    const exportLink = candidates.find(el => {
+        if (el.closest('.foxen-stats-container') || el.closest('.orders-table') || el.closest('#fpTools-stats-modeview')) return false;
+        if (el === filterForm || filterForm.contains(el)) return false;
+        const href = (el.getAttribute('href') || '').toLowerCase();
+        const txt = (el.textContent || '').trim().toLowerCase();
+        return href.includes('tradeexport') || href.includes('ordersexport') || href.includes('/orders/export') ||
+            el.classList.contains('btn-export') || txt === 'выгрузить' || txt === 'export';
+    });
+
+    if (exportLink) {
+        exportLink.classList.remove('pull-right', 'float-right', 'btn-link');
+        exportLink.style.float = '';
+        exportLink.style.position = '';
+        exportLink.classList.add('fxn-fp-export-inline');
+
+        const showBtn = filterForm.querySelector('button[type="submit"], input[type="submit"]')
+            || Array.from(filterForm.querySelectorAll('button, input[type="button"]')).find(b =>
+                !b.classList.contains('dropdown-toggle') &&
+                !b.closest('.bootstrap-select') &&
+                /показать|show|apply|найти/i.test((b.textContent || b.value || '').trim())
+            )
+            || filterForm.querySelector('.btn-primary:not(.dropdown-toggle)');
+
+        if (showBtn) {
+            let anchor = showBtn;
+            while (anchor && anchor.parentElement && anchor.parentElement !== filterForm) {
+                anchor = anchor.parentElement;
+            }
+            anchor.after(exportLink);
+        } else {
+            filterForm.appendChild(exportLink);
+        }
+    }
+
+    // Небольшая постоянная кнопка скрытия/показа нативной панели фильтров FunPay
+    const STORAGE_KEY = 'foxenHideFunPayOrderFilter';
+    const existingBtn = document.getElementById('fpTools-toggle-fp-filters');
+    if (existingBtn) return;
+
+    const toggleBtn = document.createElement('button');
+    toggleBtn.type = 'button';
+    toggleBtn.id = 'fpTools-toggle-fp-filters';
+    toggleBtn.className = 'fxn-fp-filter-toggle-btn';
+
+    const applyHiddenState = (hidden) => {
+        filterForm.classList.toggle('fxn-fp-filter-hidden', hidden);
+        toggleBtn.classList.toggle('is-collapsed', hidden);
+        toggleBtn.setAttribute('aria-expanded', hidden ? 'false' : 'true');
+        toggleBtn.title = hidden ? 'Показать фильтры FunPay' : 'Скрыть фильтры FunPay';
+        toggleBtn.setAttribute('aria-label', toggleBtn.title);
+        toggleBtn.innerHTML = `<span class="material-symbols-rounded" aria-hidden="true">${hidden ? 'visibility' : 'visibility_off'}</span>`;
+    };
+
+    let isHidden = false;
+    try { isHidden = localStorage.getItem(STORAGE_KEY) === '1'; } catch (_) {}
+    applyHiddenState(isHidden);
+
+    toggleBtn.addEventListener('click', () => {
+        isHidden = !isHidden;
+        try { localStorage.setItem(STORAGE_KEY, isHidden ? '1' : '0'); } catch (_) {}
+        applyHiddenState(isHidden);
+    });
+
+    const pageH1 = Array.from(contentRoot.querySelectorAll('h1')).find(h => !h.closest('.foxen-stats-container'));
+    if (pageH1 && pageH1.parentElement) {
+        const titleBar = document.createElement('div');
+        titleBar.className = 'fxn-fp-orders-titlebar';
+        pageH1.parentElement.insertBefore(titleBar, pageH1);
+        titleBar.appendChild(pageH1);
+        titleBar.appendChild(toggleBtn);
+    } else {
+        filterForm.before(toggleBtn);
+    }
+}
+
 function initializeSalesStatistics() {
     if (!window.location.pathname.includes(_fxnCfg().pathMatch)) return;
     const ordersTable = document.querySelector('.orders-table');
     if (!ordersTable || document.getElementById('fpTools-stats-period')) return;
+
+    try { _enhanceFunPayOrdersFilterBar(); } catch (_) {}
 
     const statsContainer = document.createElement('div');
     statsContainer.innerHTML = getStatsBlockHTML();
@@ -1282,13 +1991,64 @@ function initializeSalesStatistics() {
     const periodSelect = document.getElementById("fpTools-stats-period");
     const savedPeriod = localStorage.getItem("foxenStatsPeriod") || localStorage.getItem("fpToolsStatsPeriod") || "30d";
     periodSelect.value = savedPeriod;
+    _syncPeriodPills(savedPeriod);
     periodSelect.addEventListener('change', () => {
         localStorage.setItem("foxenStatsPeriod", periodSelect.value);
+        _fxnDynDaysOverride = null;
+        _syncPeriodPills(periodSelect.value);
         displaySalesStats();
         if (typeof window.fxnRefreshStatsModes === 'function') {
             window.fxnRefreshStatsModes();
         }
     });
+
+    // Быстрые кнопки выбора периода (синхронизируются с select)
+    statsContainer.querySelectorAll('.fp-period-pill').forEach(btn => {
+        btn.addEventListener('click', () => {
+            const p = btn.dataset.period;
+            if (!p || !periodSelect) return;
+            periodSelect.value = p;
+            periodSelect.dispatchEvent(new Event('change'));
+        });
+    });
+
+    // Переключатели интервала встроенного графика «Динамика продаж»
+    statsContainer.querySelectorAll('.fp-dyn-pill').forEach(btn => {
+        btn.addEventListener('click', () => {
+            const days = Number(btn.dataset.dynDays);
+            if (!days) return;
+            _fxnDynDaysOverride = days;
+            const map = window._fxnOrdersMap || {};
+            const lot = typeof window.fxnGetSelectedLot === 'function' ? window.fxnGetSelectedLot() : null;
+            _renderDynamicsChart(map, days, lot);
+        });
+    });
+
+    // Roving-focus fallback для [role="toolbar"] при отсутствии нативного focusgroup
+    if (!('focusGroup' in HTMLElement.prototype)) {
+        const toolbar = statsContainer.querySelector('[role="toolbar"]');
+        if (toolbar) {
+            const items = Array.from(toolbar.querySelectorAll('button, select')).filter(el => !el.closest('.fp-lot-dropdown'));
+            items.forEach((el, i) => { el.tabIndex = i === 0 ? 0 : -1; });
+            toolbar.addEventListener('focusin', (e) => {
+                if (items.includes(e.target)) {
+                    items.forEach(el => { el.tabIndex = el === e.target ? 0 : -1; });
+                }
+            });
+            toolbar.addEventListener('keydown', (e) => {
+                if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft' && e.key !== 'Home' && e.key !== 'End') return;
+                const idx = items.indexOf(document.activeElement);
+                if (idx === -1) return;
+                let next = idx;
+                if (e.key === 'ArrowRight') next = (idx + 1) % items.length;
+                else if (e.key === 'ArrowLeft') next = (idx - 1 + items.length) % items.length;
+                else if (e.key === 'Home') next = 0;
+                else if (e.key === 'End') next = items.length - 1;
+                e.preventDefault();
+                items[next].focus();
+            });
+        }
+    }
 
     // Интерактивный комбобокс лотов
     const lotTrigger = document.getElementById('fpTools-lot-trigger');
@@ -1329,14 +2089,23 @@ function initializeSalesStatistics() {
         }
     };
 
+    if (window.FoxenCurrency && !window.__fxnStatsCurrencyBound) {
+        window.__fxnStatsCurrencyBound = true;
+        window.FoxenCurrency.onChange(() => {
+            displaySalesStats();
+            if (typeof window.fxnRefreshStatsModes === 'function') {
+                window.fxnRefreshStatsModes();
+            }
+        });
+    }
+
     const updateBtn = document.getElementById("fpTools-stats-reset");
     updateBtn.addEventListener('click', async () => {
         if (!chrome.runtime?.id) {
             alert("Пожалуйста, обновите страницу (F5) — расширение Foxen было перезагружено и связь со старой страницей разорвалась.");
             return;
         }
-        updateBtn.disabled = true;
-        updateBtn.textContent = "Обновление...";
+        _setResetBtnState(updateBtn, true);
         showStatsLoading({ sub: 'Обновляем историю заказов с FunPay…' });
         // Сначала сбрасываем базу (быстро), затем запускаем сбор.
         // Сбор НЕ ожидаем здесь — он занимает минуты. UI разблокируется
@@ -1382,7 +2151,9 @@ function initializeSalesStatistics() {
         expandBtn.addEventListener('click', () => {
             const open = extraBlock.style.display !== 'none';
             extraBlock.style.display = open ? 'none' : 'block';
-            expandBtn.querySelector('.fp-stats-expand-arrow').textContent = open ? '▾' : '▴';
+            expandBtn.setAttribute('aria-expanded', open ? 'false' : 'true');
+            const arrow = expandBtn.querySelector('.fp-stats-expand-arrow');
+            if (arrow) arrow.classList.toggle('open', !open);
             expandBtn.querySelector('.fp-stats-expand-label').textContent = open ? 'Показать ещё' : 'Скрыть';
         });
     }
@@ -1416,10 +2187,7 @@ function initializeSalesStatistics() {
             hideStatsLoading();
             displaySalesStats();
             const updateBtn = document.getElementById("fpTools-stats-reset");
-            if (updateBtn) {
-                updateBtn.disabled = false;
-                updateBtn.textContent = "Обновить данные";
-            }
+            _setResetBtnState(updateBtn, false);
         }
 
         // Ошибка сбора — показываем причину прямо в блоке статистики.
@@ -1429,10 +2197,7 @@ function initializeSalesStatistics() {
             hideStatsLoading();
             _showStatsCollectError(changes[errKey].newValue);
             const updateBtn = document.getElementById("fpTools-stats-reset");
-            if (updateBtn) {
-                updateBtn.disabled = false;
-                updateBtn.textContent = "Обновить данные";
-            }
+            _setResetBtnState(updateBtn, false);
         }
     });
 }

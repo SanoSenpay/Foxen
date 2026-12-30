@@ -1,7 +1,7 @@
 class CursorFX {
     constructor() {
-        this.canvas = createElement('canvas', { id: 'foxen-cursor-fx' });
-        this.ctx = this.canvas.getContext('2d', { willReadFrequently: false, alpha: true });
+        this.canvas = null;
+        this.ctx = null;
         this.config = { enabled: false, type: 'braid', color1: '#c026d3', rgb: false };
         this.pts = [];
         this.trailId = 0;
@@ -18,6 +18,7 @@ class CursorFX {
         this._customCursorActive = false;
         this.cursorHideStyleTag = null;
         this._lastMouseTime = 0;
+        this._resizeTimer = null;
 
         this.init();
     }
@@ -35,28 +36,34 @@ class CursorFX {
     }
 
     ensureCanvas() {
+        if (!this.canvas) {
+            this.canvas = createElement('canvas', { id: 'foxen-cursor-fx' });
+            Object.assign(this.canvas.style, {
+                position: 'fixed', top: '0', left: '0',
+                width: '100vw', height: '100vh',
+                pointerEvents: 'none', zIndex: '999999'
+            });
+            this.ctx = this.canvas.getContext('2d', { willReadFrequently: false, alpha: true });
+        }
         if (!this.canvas.parentNode && document.body) {
             document.body.appendChild(this.canvas);
         }
     }
 
     removeCanvas() {
-        if (this.canvas.parentNode) {
-            this.canvas.parentNode.removeChild(this.canvas);
+        if (this.canvas) {
+            this.canvas.width = 0;
+            this.canvas.height = 0;
+            if (this.canvas.parentNode) {
+                this.canvas.parentNode.removeChild(this.canvas);
+            }
+            this.canvas = null;
+            this.ctx = null;
         }
     }
 
-    init() {
-        if (this.isTouchDevice()) {
-            return;
-        }
-
-        Object.assign(this.canvas.style, {
-            position: 'fixed', top: '0', left: '0',
-            width: '100vw', height: '100vh',
-            pointerEvents: 'none', zIndex: '999999'
-        });
-        
+    ensureCustomCursor() {
+        if (this.customCursor) return this.customCursor;
         this.customCursor = createElement('div', { id: 'foxen-custom-cursor' });
         Object.assign(this.customCursor.style, {
             position: 'fixed',
@@ -69,17 +76,35 @@ class CursorFX {
             backgroundRepeat: 'no-repeat',
             backgroundPosition: 'center center'
         });
-        document.body.appendChild(this.customCursor);
+        (document.body || document.documentElement).appendChild(this.customCursor);
+        return this.customCursor;
+    }
 
-        this.cursorHideStyleTag = createElement('style', { id: 'foxen-cursor-hide-style' });
-        document.documentElement.appendChild(this.cursorHideStyleTag);
+    removeCustomCursor() {
+        if (this.customCursor) {
+            if (this.customCursor.parentNode) this.customCursor.parentNode.removeChild(this.customCursor);
+            this.customCursor = null;
+        }
+    }
 
-        window.addEventListener('resize', this.resize.bind(this), { passive: true });
+    init() {
+        if (this.isTouchDevice()) {
+            return;
+        }
+
+        window.addEventListener('resize', () => {
+            if (!this.isEnabled || !this.canvas) return;
+            if (this._resizeTimer) clearTimeout(this._resizeTimer);
+            this._resizeTimer = setTimeout(() => {
+                this._resizeTimer = null;
+                this.resize();
+            }, 120);
+        }, { passive: true });
 
         document.addEventListener('mouseleave', () => {
             this.live = false;
             this.pts = [];
-            if (this.canvas.parentNode) {
+            if (this.canvas && this.ctx && this.canvas.parentNode) {
                 this.ctx.clearRect(0, 0, window.innerWidth, window.innerHeight);
             }
             if (this._customCursorActive && this.customCursor) {
@@ -149,21 +174,30 @@ class CursorFX {
             }
         }, { passive: true });
 
-        document.addEventListener('visibilitychange', () => {
-            if (document.hidden) {
-                this.live = false;
-                this.pts = [];
-                if (this.animationFrame) {
-                    cancelAnimationFrame(this.animationFrame);
-                    this.animationFrame = null;
-                }
-                if (this.canvas.parentNode) {
-                    this.ctx.clearRect(0, 0, window.innerWidth, window.innerHeight);
-                }
-            } else if (this.isEnabled && !this.animationFrame) {
+        const pauseCursorFx = () => {
+            this.live = false;
+            this.pts = [];
+            if (this.animationFrame) {
+                cancelAnimationFrame(this.animationFrame);
+                this.animationFrame = null;
+            }
+            if (this.canvas && this.ctx && this.canvas.parentNode) {
+                this.ctx.clearRect(0, 0, window.innerWidth, window.innerHeight);
+            }
+        };
+
+        const resumeCursorFx = () => {
+            if (this.isEnabled && !document.hidden && !this.animationFrame) {
                 this.animationFrame = requestAnimationFrame(t => this.animate(t));
             }
+        };
+
+        document.addEventListener('visibilitychange', () => {
+            if (document.hidden) pauseCursorFx();
+            else resumeCursorFx();
         });
+        window.addEventListener('blur', pauseCursorFx);
+        window.addEventListener('focus', resumeCursorFx);
 
         // Auto-load saved settings on page load / navigation
         this.loadSettings();
@@ -198,8 +232,8 @@ class CursorFX {
     }
 
     resize() {
-        if (this.isTouchDevice()) return;
-        const d = Math.min(window.devicePixelRatio || 1, 2);
+        if (this.isTouchDevice() || !this.canvas || !this.ctx || !this.isEnabled) return;
+        const d = Math.min(window.devicePixelRatio || 1, 1.5);
         this.canvas.width = window.innerWidth * d;
         this.canvas.height = window.innerHeight * d;
         this.ctx.setTransform(d, 0, 0, d, 0, 0);
@@ -211,27 +245,31 @@ class CursorFX {
         
         if (this.customCursorConfig.enabled && this.customCursorConfig.image) {
             this._customCursorActive = true;
-            if (this.customCursor) {
-                this.customCursor.style.display = 'block';
-                this.customCursor.style.backgroundImage = `url("${this.customCursorConfig.image}")`;
-                const size = this.customCursorConfig.size || 32;
-                this.customCursor.style.width = `${size}px`;
-                this.customCursor.style.height = `${size}px`;
-                this.customCursor.style.opacity = (this.customCursorConfig.opacity !== undefined ? this.customCursorConfig.opacity : 100) / 100;
-                this.customCursor.style.transform = `translate(calc(${this.mouse.x}px - 50%), calc(${this.mouse.y}px - 50%))`;
-            }
+            const cur = this.ensureCustomCursor();
+            cur.style.display = 'block';
+            cur.style.backgroundImage = `url("${this.customCursorConfig.image}")`;
+            const size = this.customCursorConfig.size || 32;
+            cur.style.width = `${size}px`;
+            cur.style.height = `${size}px`;
+            cur.style.opacity = (this.customCursorConfig.opacity !== undefined ? this.customCursorConfig.opacity : 100) / 100;
+            cur.style.transform = `translate(calc(${this.mouse.x}px - 50%), calc(${this.mouse.y}px - 50%))`;
             this.applyHideSystemCursor(this.customCursorConfig.hideSystem !== false);
         } else {
             this._customCursorActive = false;
-            if (this.customCursor) {
-                this.customCursor.style.display = 'none';
-            }
+            this.removeCustomCursor();
             this.applyHideSystemCursor(false);
         }
     }
 
     applyHideSystemCursor(hide) {
         if (this.isTouchDevice()) return;
+        if (!hide) {
+            if (this.cursorHideStyleTag && this.cursorHideStyleTag.parentNode) {
+                this.cursorHideStyleTag.remove();
+            }
+            this.cursorHideStyleTag = null;
+            return;
+        }
         if (!this.cursorHideStyleTag) {
             this.cursorHideStyleTag = createElement('style', { id: 'foxen-cursor-hide-style' });
         }
@@ -266,7 +304,7 @@ class CursorFX {
         const wasEnabled = this.isEnabled;
         const typeChanged = newConfig.type && newConfig.type !== this.config.type;
         this.config = { ...this.config, ...newConfig };
-        if (typeChanged && this.canvas.parentNode) {
+        if (typeChanged && this.canvas && this.ctx && this.canvas.parentNode) {
             this.pts = [];
             this.ctx.clearRect(0, 0, window.innerWidth, window.innerHeight);
         }
@@ -280,9 +318,9 @@ class CursorFX {
     start() {
         if (this.isTouchDevice()) return;
         if (this.isEnabled) return;
+        this.isEnabled = true;
         this.ensureCanvas();
         this.resize();
-        this.isEnabled = true;
         if (!this.animationFrame) {
             this.animationFrame = requestAnimationFrame(t => this.animate(t));
         }
@@ -296,10 +334,7 @@ class CursorFX {
             cancelAnimationFrame(this.animationFrame);
             this.animationFrame = null;
         }
-        if (this.canvas.parentNode) {
-            this.ctx.clearRect(0, 0, window.innerWidth, window.innerHeight);
-            this.removeCanvas();
-        }
+        this.removeCanvas();
     }
 
     /* Плавная кривая через середины отрезков; fn(i) -> [толщина, прозрачность] */
@@ -650,39 +685,9 @@ function setupCursorFxHandlers() {
         if (cursorFxControls) cursorFxControls.style.display = on ? 'flex' : 'none';
     }
 
-    const pEnabledCheckbox = document.getElementById('foxenParticleEnabled');
-    const pControls = document.getElementById('foxenParticleControls');
-    if (pEnabledCheckbox) {
-        const updatePControls = () => {
-            const on = pEnabledCheckbox.classList.contains('on') || pEnabledCheckbox.checked;
-            if (pControls) pControls.style.display = on ? 'flex' : 'none';
-        };
-        pEnabledCheckbox.addEventListener('change', updatePControls);
-        pEnabledCheckbox.addEventListener('click', () => setTimeout(updatePControls, 20));
-        updatePControls();
-    }
-
-    const pCountSlider = document.getElementById('foxenParticleCount');
-    if (pCountSlider) {
-        const valEl = document.getElementById('foxenParticleCountValue');
-        pCountSlider.addEventListener('input', (e) => {
-            if (valEl) valEl.textContent = e.target.value;
-            (typeof browser !== 'undefined' ? browser : chrome).storage.local.set({ foxenParticleCount: Number(e.target.value) });
-        });
-    }
-    const pSpeedSlider = document.getElementById('foxenParticleSpeed');
-    if (pSpeedSlider) {
-        const valEl = document.getElementById('foxenParticleSpeedValue');
-        pSpeedSlider.addEventListener('input', (e) => {
-            if (valEl) valEl.textContent = `${e.target.value}x`;
-            (typeof browser !== 'undefined' ? browser : chrome).storage.local.set({ foxenParticleSpeed: Number(e.target.value) });
-        });
-    }
-    const pPresetSelect = document.getElementById('foxenParticlePreset');
-    if (pPresetSelect) {
-        pPresetSelect.addEventListener('change', (e) => {
-            (typeof browser !== 'undefined' ? browser : chrome).storage.local.set({ foxenParticlePreset: e.target.value });
-        });
+    // Screen particle controls are wired centrally by window.setupParticleFxUI() in particle_fx.js
+    if (typeof window.setupParticleFxUI === 'function') {
+        window.setupParticleFxUI();
     }
     
     const customCursorEnabledCheckbox = document.getElementById('customCursorEnabled');
